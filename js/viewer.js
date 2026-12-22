@@ -78,6 +78,7 @@ export class Viewer {
 
   down(e) {
     if (!this.view) return;
+    if (e.isPrimary) this.pts.clear();      // 轉向時手指離開的訊號可能遺失，清掉殘留
     try { this.host.setPointerCapture(e.pointerId); } catch { /* 手指已離開 */ }
     if (!this.pts.size) this.tap = { p: this.at(e), t: e.timeStamp };
     else this.tap = null;
@@ -115,6 +116,7 @@ export class Viewer {
   resize() {
     const w = this.host.clientWidth, h = this.host.clientHeight;
     if (!this.view || !w || !h || (w === this.w && h === this.h)) return;
+    this.pts.clear(); this.tap = null;
     // 還沒縮放或移動過（例如剛打開就把手機轉橫），重新放到剛好
     const f = this.fitted;
     if (f && this.view.k === f.k && this.view.x === f.x && this.view.y === f.y) return this.fit(f.box, f.pad);

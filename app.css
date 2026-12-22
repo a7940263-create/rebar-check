@@ -1,16 +1,17 @@
 :root{--bg:#fff;--fg:#000;--mut:#3c4650;--card:#fff;--line:#5b6570;--acc:#0b4a8f;--on:#fff;--warnb:#fff0c2;--warn:#5a3a00;--badb:#ffe3df;--bad:#8f1b13;--t:env(safe-area-inset-top);--b:env(safe-area-inset-bottom);color-scheme:light}
 :root[data-theme=dark]{--bg:#12181f;--fg:#f4f7fa;--mut:#b9c4cf;--card:#1d262f;--line:#5d6b78;--acc:#8cc4ff;--on:#06233f;--warnb:#4a3500;--warn:#ffe4a0;--badb:#571812;--bad:#ffd2cc;color-scheme:dark}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}[hidden]{display:none!important}
-html,body{margin:0;height:100%;overflow:hidden;background:var(--bg);color:var(--fg);font:17px/1.55 -apple-system,'PingFang TC','Noto Sans TC','Microsoft JhengHei',sans-serif;-webkit-text-size-adjust:100%;touch-action:manipulation}
+/* 不用 position:fixed：iPhone 主畫面 App 轉向後，固定位置的按鈕會看得到卻按不到（WebKit 254861、336512） */
+html{height:var(--vh,100%);overflow:hidden}body{position:relative;margin:0;height:100%;overflow:hidden;background:var(--bg);color:var(--fg);font:17px/1.55 -apple-system,'PingFang TC','Noto Sans TC','Microsoft JhengHei',sans-serif;-webkit-text-size-adjust:100%;touch-action:manipulation}
 h1{font-size:24px;margin:4px 0 12px}h2{font-size:19px;margin:22px 0 8px}p{margin:8px 0}.m{color:var(--mut);font-size:16px}
 button,.btn{font:inherit;font-weight:600;min-height:48px;min-width:48px;padding:8px 14px;border:2px solid var(--line);border-radius:10px;background:var(--card);color:var(--fg)}
 button:active{opacity:.6}button.go{background:var(--acc);border-color:var(--acc);color:var(--on)}button.w{width:100%;margin-top:10px;min-height:54px}button:focus-visible{outline:3px solid #ff9a3d;outline-offset:2px}
 input[type=search]{font:inherit;font-size:18px;width:100%;min-height:52px;padding:8px 14px;border:2px solid var(--line);border-radius:10px;background:var(--card);color:var(--fg)}
-.page{position:fixed;inset:0;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:calc(var(--t) + 14px) calc(env(safe-area-inset-right) + 16px) calc(var(--b) + 28px) calc(env(safe-area-inset-left) + 16px);background:var(--bg)}
+.page{position:absolute;inset:0;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:calc(var(--t) + 14px) calc(env(safe-area-inset-right) + 16px) calc(var(--b) + 28px) calc(env(safe-area-inset-left) + 16px);background:var(--bg)}
 .card{border:2px solid var(--line);border-radius:12px;background:var(--card);padding:12px 14px;margin:12px 0}.warn{background:var(--warnb);color:var(--warn);border-color:var(--warn)}.bad{background:var(--badb);color:var(--bad);border-color:var(--bad)}.warn .m,.bad .m{color:inherit}
 .row{display:flex;gap:10px;align-items:center;justify-content:space-between}.floors{display:grid;grid-template-columns:repeat(auto-fill,minmax(76px,1fr));gap:10px}.floors button{min-height:56px;font-size:19px;padding:4px}.floors button.on{border-color:var(--acc);border-width:4px}
 ol,ul{padding-left:26px;margin:8px 0}li{margin:6px 0}
-#plan,#full{position:fixed;inset:0;display:flex;flex-direction:column;background:var(--bg)}#full{z-index:20}
+#plan,#full{position:absolute;inset:0;display:flex;flex-direction:column;background:var(--bg)}#full{z-index:20}
 .bar{display:flex;gap:6px;align-items:center;padding:calc(var(--t) + 6px) calc(env(safe-area-inset-right) + 8px) 6px calc(env(safe-area-inset-left) + 8px)}.bar .ic{flex:none;padding:6px 10px}.bar .floor{flex:1;font-size:21px;background:var(--acc);border-color:var(--acc);color:var(--on);padding:4px}#f-title{flex:1;min-width:0;font-weight:600;line-height:1.3;overflow-wrap:anywhere}
 .note{padding:4px 12px;font-size:16px;line-height:1.35;background:var(--warnb);color:var(--warn)}
 .view{flex:1;min-height:0}
@@ -22,6 +23,7 @@ dl{display:grid;grid-template-columns:auto 1fr;gap:4px 14px;margin:8px 0}dt{colo
 .det{display:block;width:100%;padding:0;overflow:hidden;margin:12px 0;text-align:left}.det span{display:block;padding:8px 12px}.det img{display:block;width:100%;max-height:300px;object-fit:contain;background:#fff}
 .list button{display:block;width:100%;text-align:left;margin:8px 0;min-height:54px}
 dialog{width:min(520px,92vw);max-height:84vh;overflow-y:auto;border:2px solid var(--line);border-radius:14px;padding:18px;background:var(--bg);color:var(--fg)}dialog::backdrop{background:#000a}dialog h2{margin-top:0}
-#update{position:fixed;z-index:40;left:12px;right:12px;bottom:calc(var(--b) + 12px);background:#12181f;color:#fff;border:2px solid #fff;border-radius:12px;padding:12px 14px}
+#update{position:absolute;z-index:40;left:12px;right:12px;bottom:calc(var(--b) + 12px);background:#12181f;color:#fff;border:2px solid #fff;border-radius:12px;padding:12px 14px}
 progress{width:100%;height:16px}
 @media (min-width:760px) and (orientation:landscape){#panel{left:auto;top:0;width:400px;max-height:none;border-radius:0;border-top:0;border-left:4px solid var(--acc);padding-top:var(--t)}}
+summary{min-height:48px;padding:10px 0;font-weight:600}.log{white-space:pre-wrap;overflow-wrap:anywhere;font-size:14px;line-height:1.5}

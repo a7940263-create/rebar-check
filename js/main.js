@@ -25,6 +25,37 @@ const safe = f => async (...a) => { try { return await f(...a); } catch (e) { fa
 let tt;
 function toast(t) { $('toast').textContent = t; $('toast').hidden = false; clearTimeout(tt); tt = setTimeout(() => { $('toast').hidden = true; }, 3200); }
 
+// ───── 轉向後重新對齊 ─────
+// iPhone 主畫面 App 轉向、收起鍵盤或回到前景後，畫面和觸控位置可能錯開。
+// 高度改 1 點、捲動 1 點再還原，讓系統重新計算觸控位置。
+const log = [];
+const note = t => { log.push(`${new Date().toTimeString().slice(0, 8)} ${t}`); if (log.length > 40) log.shift(); };
+const typing = () => /^(INPUT|TEXTAREA)$/.test(document.activeElement?.tagName) && document.activeElement.type !== 'file';
+const frame = () => new Promise(r => requestAnimationFrame(r));
+let settling = 0;
+async function settle(why) {
+  const me = ++settling, root = document.documentElement;
+  for (const wait of [0, 350, 700]) {
+    await nap(wait); await frame();
+    if (me !== settling || typing()) return;
+    root.style.setProperty('--vh', `${innerHeight + 1}px`);
+    scrollTo(0, 1);
+    await frame();
+    root.style.setProperty('--vh', `${innerHeight}px`);
+    scrollTo(0, 0); root.scrollTop = 0; document.body.scrollTop = 0;
+  }
+  const v = visualViewport;
+  note(`${why} 畫面${innerWidth}x${innerHeight} 可見${v?.width | 0}x${v?.height | 0} 偏移${v?.offsetTop | 0},${scrollY | 0} 螢幕${screen.width}x${screen.height} 比例${v?.scale?.toFixed(2)}`);
+}
+let size = `${innerWidth}x${innerHeight}`;
+addEventListener('resize', () => { const s = `${innerWidth}x${innerHeight}`; if (s !== size) { size = s; settle('大小'); } });
+addEventListener('orientationchange', () => settle('轉向'));
+screen.orientation?.addEventListener?.('change', () => settle('轉向'));
+addEventListener('pageshow', () => settle('開啟'));
+document.addEventListener('visibilitychange', () => { if (!document.hidden) settle('回到前景'); });
+document.addEventListener('focusout', () => settle('收鍵盤'));
+document.addEventListener('pointerdown', e => note(`按 ${e.clientX | 0},${e.clientY | 0}（螢幕 ${e.screenX | 0},${e.screenY | 0}）→ ${e.target.id || e.target.dataset?.z || e.target.tagName}`), true);
+
 // ───── 首頁 ─────
 const floorGroups = () => [['屋突', f => /^(R\d|PF)/.test(f)], ['地上', f => /^\d/.test(f)], ['地下', f => !/^(R\d|PF|\d)/.test(f)]].map(([n, t]) => [n, P.floors.filter(t)]).filter(g => g[1].length);
 const floorGrid = pick => floorGroups().map(([n, fs]) => [h('h2', {}, n), h('div', { className: 'floors' }, fs.map(f => btn(f, () => pick(f), f === floor ? 'on' : '')))]);
@@ -170,6 +201,7 @@ const go = async m => { document.activeElement?.blur(); if (m.floor !== floor) a
 
 // ───── 設定、匯入 ─────
 const settings = safe(async () => {
+  const ver = (await globalThis.caches?.keys().catch(() => []) || []).filter(k => k.startsWith('app-')).map(k => k.slice(4)).join('、');
   const list = (await db.all('packs')).sort((a, b) => b.imported.localeCompare(a.imported)), est = await navigator.storage?.estimate?.().catch(() => null);
   const th = [['auto', '自動'], ['light', '高對比淺色'], ['dark', '深色']];
   $('settings').replaceChildren(h('div', { className: 'row' }, h('h1', {}, '設定'), btn('完成', home)),
@@ -178,7 +210,9 @@ const settings = safe(async () => {
     btn('匯入圖面包', pickFile, 'w go'),
     h('h2', {}, '畫面'), h('div', { className: 'row' }, th.map(([k, t]) => btn((theme === k ? '✓ ' : '') + t, safe(async () => { await db.setKv('theme', k); theme = k; paint(); settings(); })))),
     h('h2', {}, '手機儲存'), h('div', { className: 'card' }, h('div', {}, persisted ? '✓ 手機已同意長期保存資料' : '⚠ 手機尚未同意長期保存。空間不足或很久沒開時，圖面可能被清掉，需要重新匯入。'), est?.usage ? h('div', { className: 'm' }, `目前使用約 ${(est.usage / 1e6).toFixed(0)} MB`) : null, standalone ? null : h('div', { className: 'm' }, '目前在瀏覽器裡開啟，不是主畫面 App。')),
-    h('h2', {}, '說明'), h('div', { className: 'card' }, h('b', {}, '樓層怎麼看'), h('p', {}, FLOOR_NOTE), h('b', {}, '離線使用'), h('p', {}, offline ? '✓ 程式已存在手機，沒有網路也能開啟。' : '程式還沒存進手機。請在有網路時開著 App 幾秒，再回來看這裡。')));
+    h('h2', {}, '說明'), h('div', { className: 'card' }, h('b', {}, '樓層怎麼看'), h('p', {}, FLOOR_NOTE), h('b', {}, '離線使用'), h('p', {}, offline ? '✓ 程式已存在手機，沒有網路也能開啟。' : '程式還沒存進手機。請在有網路時開著 App 幾秒，再回來看這裡。'),
+      h('div', { className: 'm' }, `App 版本：${ver || '尚未安裝'}`)),
+    h('details', { className: 'card' }, h('summary', {}, '按鈕沒反應時的檢查記錄'), h('p', { className: 'm' }, '只記畫面大小和按的位置，不會傳出去。關掉 App 就清除。'), h('div', { className: 'log' }, log.slice().reverse().join('\n') || '沒有記錄')));
   show('settings');
 });
 const pickFile = () => { $('file').value = ''; $('file').click(); };

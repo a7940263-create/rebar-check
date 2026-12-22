@@ -1,0 +1,248 @@
+import * as db from './db.js';
+import * as packs from './pack.js';
+import { Viewer, parse } from './viewer.js';
+
+const $ = i => document.getElementById(i);
+const h = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids.flat(9).filter(k => k != null && k !== false)); return e; };
+const btn = (t, f, cls = '') => h('button', { type: 'button', className: cls, onclick: f }, t);
+const nap = ms => new Promise(r => setTimeout(r, ms));
+const day = s => s.slice(0, 16).replace('T', ' ');
+const ios = /iPhone|iPad/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const standalone = navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
+const FLOOR_NOTE = 'N 樓的柱，是立在 N 樓樓板上的柱；N 樓的梁和版，是 N 樓樓板的梁和版。例如澆置 4F 樓板前，要查的是 3F 柱和 4F 梁版。';
+
+let P = null, floor = null, sheet = null, sel = null, plan = null, full = null, persisted = null, theme = 'auto', urls = [];
+
+const show = id => { for (const p of ['home', 'plan', 'find', 'settings']) $(p).hidden = p !== id; };
+function dialog(title, body, acts) {
+  const d = $('dlg');
+  if (d.open) d.close();
+  d.replaceChildren(h('h2', {}, title), ...body, ...acts.map(([t, f, c]) => btn(t, () => { d.close(); f?.(); }, 'w ' + (c || ''))));
+  d.showModal();
+}
+const fail = e => { console.error(e); dialog('發生問題', [h('p', {}, e instanceof packs.PackError ? e.message : e?.name === 'QuotaExceededError' ? '手機空間不足，沒有存入。請清出空間後再試一次。' : '操作沒有完成，請再試一次。'), h('p', { className: 'm' }, '原本的資料沒有變動。')], [['知道了']]); };
+const safe = f => async (...a) => { try { return await f(...a); } catch (e) { fail(e); } };
+let tt;
+function toast(t) { $('toast').textContent = t; $('toast').hidden = false; clearTimeout(tt); tt = setTimeout(() => { $('toast').hidden = true; }, 3200); }
+
+// ───── 首頁 ─────
+const floorGroups = () => [['屋突', f => /^(R\d|PF)/.test(f)], ['地上', f => /^\d/.test(f)], ['地下', f => !/^(R\d|PF|\d)/.test(f)]].map(([n, t]) => [n, P.floors.filter(t)]).filter(g => g[1].length);
+const floorGrid = pick => floorGroups().map(([n, fs]) => [h('h2', {}, n), h('div', { className: 'floors' }, fs.map(f => btn(f, () => pick(f), f === floor ? 'on' : '')))]);
+const statusCard = m => h('div', { className: 'card' + (m.status === '已核定' ? '' : ' warn') }, h('b', {}, `圖面版次：${m.version}`), h('div', {}, m.status === '已核定' ? '已核定' : `⚠ ${m.status}，請勿當作核定圖使用`));
+
+function home() {
+  const top = h('div', { className: 'row' }, h('h1', {}, '工地鋼筋檢核器'), btn('設定', settings));
+  const out = [top];
+  if (!P) {
+    if (ios && !standalone) out.push(h('div', { className: 'card warn' }, h('b', {}, '請先加入主畫面'),
+      h('p', {}, '在這裡匯入的圖面，主畫面的 App 可能讀不到，請先完成這三步：'),
+      h('ol', {}, h('li', {}, '按 Safari 的「分享」按鈕（方框加向上箭頭）'), h('li', {}, '往下找到「加入主畫面」並按「加入」'), h('li', {}, '回到主畫面，點「鋼筋檢核」圖示開啟，再匯入圖面'))));
+    out.push(h('div', { className: 'card' }, h('b', {}, '還沒有圖面'), h('p', {}, '請選擇電腦產生的「圖面包_版次.zip」。檔案只會存在這支手機裡，不會上傳。'), btn('匯入圖面包', pickFile, ios && !standalone ? 'w' : 'w go')));
+  } else out.push(statusCard(P.meta), h('p', { className: 'm' }, '選擇樓層'), ...floorGrid(openFloor).flat(), h('div', { className: 'card' }, h('b', {}, '樓層怎麼看'), h('p', {}, FLOOR_NOTE)));
+  $('home').replaceChildren(...out);
+  show('home');
+}
+
+// ───── 平面圖 ─────
+const openFloor = safe(async f => {
+  const s = P.sheetOf.get(f), same = sheet === s && plan;
+  closePanel(); floor = f;
+  $('p-floor').textContent = f;
+  const i = P.floors.indexOf(f);
+  $('p-up').disabled = i === P.floors.length - 1; $('p-down').disabled = i === 0;
+  $('p-note').textContent = `${s.title}結構平面圖　${P.meta.version}${P.meta.status === '已核定' ? '' : `（${P.meta.status}）`}${s.floors.length > 1 ? '　只顯示本樓層適用的標籤' : ''}`;
+  show('plan');
+  plan ??= new Viewer($('p-view'), { onTap: tap });
+  const root = parse(await P.zip.text(s.file));
+  if (floor !== f) return;
+  // 共用平面圖：標籤寫明是其他樓層的（例如 (5F-14F)），在本樓層隱藏
+  if (s.floors.length > 1) {
+    const here = new Set(P.byFloor.get(f).map(m => m.text));
+    const other = new Set(s.floors.flatMap(x => P.byFloor.get(x)).map(m => m.text).filter(t => !here.has(t)));
+    root.querySelectorAll('text').forEach(t => { if (other.has(t.textContent)) t.remove(); });
+  }
+  sheet = s; plan.set(root); mark();
+  if (!same) fitPlan();
+  db.setKv('floor', f).catch(() => {});
+});
+function fitPlan() {
+  const X = Object.values(sheet.ax), Y = Object.values(sheet.ay), g = 380;
+  plan.fit(X.length && Y.length ? [Math.max(0, Math.min(...X) - g), Math.max(0, Math.min(...Y) - g), Math.min(sheet.w, Math.max(...X) + g), Math.min(sheet.h, Math.max(...Y) + g)] : undefined);
+}
+const mark = () => plan.rects([...P.byFloor.get(floor).filter(m => m !== sel).map(m => ({ box: m.box, cls: 'mb' })), ...(sel ? [{ box: sel.box, cls: 'sel' }] : [])]);
+
+// 點選範圍在畫面上至少 44×44；重疊時列出來讓使用者選
+function tap(px, py) {
+  const { view: v } = plan, [x, y] = plan.toDoc(px, py), hit = [];
+  for (const m of P.byFloor.get(floor)) {
+    const b = m.box, cx = (b[0] + b[2]) / 2, cy = (b[1] + b[3]) / 2, hw = Math.max((b[2] - b[0]) / 2, 22 / v.k), hh = Math.max((b[3] - b[1]) / 2, 22 / v.k);
+    if (Math.abs(x - cx) <= hw && Math.abs(y - cy) <= hh) hit.push([Math.hypot(Math.max(0, Math.abs(x - cx) - (b[2] - b[0]) / 2), Math.max(0, Math.abs(y - cy) - (b[3] - b[1]) / 2)), m]);
+  }
+  hit.sort((a, b) => a[0] - b[0]);
+  if (!hit.length) return closePanel();
+  if (hit.length === 1) return openMember(hit[0][1]);
+  if (hit.length > 6 && v.k < .8) { closePanel(); plan.zoom(2.5, px, py); return toast('這裡構件太密，已放大，請再點一次'); }
+  dialog('請選擇構件', [h('p', { className: 'm' }, `這裡有 ${hit.length} 個構件，最近的排在前面。`), h('div', { className: 'list' }, hit.map(([, m]) => btn(name(m), () => { $('dlg').close(); openMember(m); })))], [['取消']]);
+}
+const name = m => `${m.type} ${m.no}${m.size ? `（${m.size}）` : ''}　${m.grid}`;
+
+// ───── 構件面板 ─────
+function clearUrls() { urls.forEach(u => URL.revokeObjectURL(u)); urls = []; }
+function closePanel() { sel = null; clearUrls(); $('panel').hidden = true; $('p-zoom').hidden = false; if (sheet && plan) mark(); }
+
+const openMember = safe(async m => {
+  clearUrls(); sel = m; mark(); $('toast').hidden = true;
+  const ds = m.details.map(i => P.details.get(i)), k = P.doubts.get(m.id), body = [];
+  const box = (cls, t, ...x) => h('div', { className: 'card ' + cls }, h('b', {}, t), ...x.map(s => h('div', {}, s)));
+  if (m.status === 'none') body.push(box('bad', '✕ 找不到詳圖', '圖面包裡沒有這個樓層、這個編號的詳圖。請查圖說或向設計單位確認，不要用其他樓層或編號代替。'));
+  if (m.status === 'diff') body.push(box('bad', '⚠ 斷面不一致', ...m.flags, '請向設計單位確認。'));
+  if (m.status === 'note') body.push(box('warn', '沒有專屬詳圖，依平面圖附註', m.remark));
+  if (m.status === 'slab') body.push(box('warn', '尚無詳圖', '目前的圖檔沒有版配筋詳圖，請查圖說。'));
+  if (k) body.push(box('warn', '圖面疑點（請向設計單位確認）', k.desc, ...(k.confirmed ? [`已向設計單位確認：${k.confirmed.text}（${k.confirmed.reason}）`] : [])));
+  const dv = [[m.type === '版' ? '版厚' : '平面圖斷面', m.size || '平面圖未標示']];
+  if (ds.length === 1) for (const [a, b] of Object.entries(ds[0].values)) dv.push([a === '斷面尺寸' ? '配筋表斷面' : a, b]);
+  body.push(h('dl', {}, dv.map(([a, b]) => [h('dt', {}, a), h('dd', {}, b)])));
+  const notes = [...new Set([...(m.status === 'diff' ? [] : m.flags), ...m.notes.map(n => `平面圖註記：${n}`), ...ds.flatMap(d => d.flags)])];
+  if (floor === '基礎' && ds.length) notes.push('基礎層的配筋以 B4F 查詢');
+  if (notes.length) body.push(h('ul', {}, notes.map(n => h('li', {}, n))));
+  if (ds.length) body.push(h('div', { className: 'note' }, '自動配對，請核對圖說'));
+  for (const d of ds) {
+    if (!d.files.length) body.push(box('warn', d.label, '原圖這一格沒有配筋圖，註明詳其他圖。請查圖說。'));
+    for (const f of d.files) {
+      const u = URL.createObjectURL(new Blob([await P.zip.text(f)], { type: 'image/svg+xml' }));
+      if (sel !== m) { URL.revokeObjectURL(u); return; }
+      urls.push(u);
+      body.push(h('button', { type: 'button', className: 'det', onclick: () => openFull(d, f) }, h('span', {}, `詳圖：${d.label}`, h('br'), h('small', {}, `${d.source}　點一下放大`)), h('img', { src: u, alt: d.label })));
+    }
+  }
+  const p = $('panel');
+  p.replaceChildren(h('div', { className: 'top row' }, h('div', {}, h('h1', {}, `${floor} ${m.type} ${m.no}`), h('div', { className: 'm' }, `位置 ${m.grid}`)), btn('關閉', closePanel)), ...body);
+  p.hidden = false; p.scrollTop = 0; $('p-zoom').hidden = true;
+  place();
+});
+// 把選到的構件移到面板沒遮住的地方
+function place() {
+  if (!sel || $('plan').hidden || $('panel').hidden) return;
+  const p = $('panel'), m = sel, side = p.offsetWidth < plan.w, b = m.box;
+  plan.show((b[0] + b[2]) / 2, (b[1] + b[3]) / 2, side ? (plan.w - p.offsetWidth) / 2 : plan.w / 2, side ? plan.h / 2 : Math.max(50, ($('plan').clientHeight - p.offsetHeight - $('p-view').offsetTop) / 2), .3);
+}
+new ResizeObserver(() => requestAnimationFrame(place)).observe($('p-view'));
+
+// ───── 詳圖全螢幕 ─────
+let cur = null;
+const openFull = safe(async (d, file, frame = false) => {
+  $('f-title').textContent = d.label;
+  $('f-frame').hidden = !d.edit; $('f-frame').textContent = frame ? '只看詳圖' : '整張圖';
+  $('full').hidden = false;
+  full ??= new Viewer($('f-view'));
+  const crop = parse(await P.zip.text(file));
+  if (!frame) { cur = { d, file, frame, box: undefined }; full.set(crop); }
+  else {
+    const e = d.edit, [ox, oy] = e.o, b = [ox + e.box[0], oy - e.box[3], ox + e.box[2], oy - e.box[1]], rs = [{ box: b, cls: 'crop' }], k = crop.querySelector('.mark');
+    if (k) { const g = n => +k.getAttribute(n), x = ox + g('x') - d.view[2], y = oy + g('y') - d.view[3]; rs.push({ box: [x, y, x + g('width'), y + g('height')], cls: 'sel' }); }
+    full.set(parse(await P.zip.text(e.file))); full.rects(rs); cur = { d, file, frame, box: b };
+  }
+  $('f-note').textContent = `自動配對，請核對圖說。${frame ? '粗紅框是目標名稱，虛線是詳圖範圍，可拖曳看相鄰的部分。' : '字太小時請按＋，或把手機轉橫。'}`;
+  full.fit(cur.box);
+});
+const closeFull = () => { $('full').hidden = true; };
+
+// ───── 搜尋 ─────
+const up = s => s.toUpperCase();
+const words = v => v.normalize('NFKC').trim().split(/\s+/).filter(Boolean).flatMap(x => { const f = P.floors.find(f => up(x).startsWith(up(f))); return f && x.length > f.length ? [f, x.slice(f.length)] : [x]; });
+function find() {
+  const q = h('input', { type: 'search', placeholder: '例如 G5 或 4F G5', autocapitalize: 'off', autocomplete: 'off', spellcheck: false }), res = h('div', { className: 'list' });
+  q.setAttribute('autocorrect', 'off'); q.setAttribute('aria-label', '搜尋編號');
+  const run = () => {
+    const w = words(q.value);
+    if (!w.length) return res.replaceChildren();
+    const hit = eq => P.members.filter(m => w.every(x => up(m.floor) === up(x) || eq(m.no, x) || m.type === x));
+    const r = hit((a, b) => a === b).sort((a, b) => (b.floor === floor) - (a.floor === floor));
+    if (r.length) return res.replaceChildren(h('p', { className: 'm' }, `找到 ${r.length} 個${r.length > 40 ? '，只列前 40 個，請加上樓層' : ''}。${floor} 排在前面。`), ...r.slice(0, 40).map(m => btn(`${m.floor}　${name(m)}`, () => go(m))));
+    const near = [...new Set(hit((a, b) => up(a) === up(b)).map(m => (w.length > 1 ? m.floor + ' ' : '') + m.no))].slice(0, 8);
+    res.replaceChildren(h('p', {}, `找不到。編號大小寫有分，B5 和 b5 不同。${near.length ? '您是不是要找：' : ''}`), ...near.map(t => btn(t, () => { q.value = t; run(); })));
+  };
+  q.oninput = run;
+  $('find').replaceChildren(h('div', { className: 'row' }, h('h1', {}, '搜尋編號'), btn('關閉', () => show('plan'))), q, res);
+  show('find'); q.focus();
+}
+const go = async m => { document.activeElement?.blur(); if (m.floor !== floor) await openFloor(m.floor); show('plan'); await nap(60); openMember(m); };
+
+// ───── 設定、匯入 ─────
+const settings = safe(async () => {
+  const list = (await db.all('packs')).sort((a, b) => b.imported.localeCompare(a.imported)), est = await navigator.storage?.estimate?.().catch(() => null);
+  const th = [['auto', '自動'], ['light', '高對比淺色'], ['dark', '深色']];
+  $('settings').replaceChildren(h('div', { className: 'row' }, h('h1', {}, '設定'), btn('完成', home)),
+    h('h2', {}, '圖面'), ...list.map(i => h('div', { className: 'card' }, h('b', {}, i.version), h('div', {}, `${i.status}　電腦產生：${day(i.created)}`), h('div', { className: 'm' }, `柱 ${i.counts.柱}、梁 ${i.counts.梁}、版 ${i.counts.版}`),
+      P?.id === i.id ? h('div', {}, '✓ 目前使用') : btn('改用這一版', () => ask(i, () => db.setKv('active', i.id)), 'w'))),
+    btn('匯入圖面包', pickFile, 'w go'),
+    h('h2', {}, '畫面'), h('div', { className: 'row' }, th.map(([k, t]) => btn((theme === k ? '✓ ' : '') + t, safe(async () => { await db.setKv('theme', k); theme = k; paint(); settings(); })))),
+    h('h2', {}, '手機儲存'), h('div', { className: 'card' }, h('div', {}, persisted ? '✓ 手機已同意長期保存資料' : '⚠ 手機尚未同意長期保存。空間不足或很久沒開時，圖面可能被清掉，需要重新匯入。'), est?.usage ? h('div', { className: 'm' }, `目前使用約 ${(est.usage / 1e6).toFixed(0)} MB`) : null, standalone ? null : h('div', { className: 'm' }, '目前在瀏覽器裡開啟，不是主畫面 App。')),
+    h('h2', {}, '說明'), h('div', { className: 'card' }, h('b', {}, '樓層怎麼看'), h('p', {}, FLOOR_NOTE), h('b', {}, '離線使用'), h('p', {}, offline ? '✓ 程式已存在手機，沒有網路也能開啟。' : '程式還沒存進手機。請在有網路時開著 App 幾秒，再回來看這裡。')));
+  show('settings');
+});
+const pickFile = () => { $('file').value = ''; $('file').click(); };
+const ask = (i, act) => dialog('換用這份圖面？', [h('dl', {}, [['版次', i.version], ['狀態', i.status], ['產生', day(i.created)], ['構件', `柱 ${i.counts.柱}、梁 ${i.counts.梁}、版 ${i.counts.版}`]].map(([a, b]) => [h('dt', {}, a), h('dd', {}, b)])), i.status === '已核定' ? null : h('div', { className: 'card warn' }, `這份圖是「${i.status}」。`), P ? h('p', { className: 'm' }, `目前使用：${P.meta.version}。舊圖面會保留，可以再切換回來。`) : null].filter(Boolean),
+  [['確定使用', safe(async () => { await act(); await start(); }), 'go'], ['取消']]);
+$('file').onchange = safe(async () => {
+  const f = $('file').files[0];
+  if (!f) return;
+  const bar = h('progress', { max: 1, value: 0 });
+  dialog('正在檢查圖面包', [h('p', {}, '請不要關閉 App。'), bar], []);
+  try {
+    const buf = await f.arrayBuffer(), info = await packs.check(buf, v => { bar.value = v; });
+    $('dlg').close();
+    if (await db.get('packs', info.id)) return ask(info, () => db.setKv('active', info.id));
+    ask(info, () => packs.save(info, buf));
+  } catch (e) { $('dlg').close(); throw e; }
+});
+$('dlg').addEventListener('cancel', e => { if ($('dlg').querySelector('progress')) e.preventDefault(); });
+
+// ───── 啟動 ─────
+function paint() { document.documentElement.dataset.theme = theme === 'auto' ? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light') : theme; }
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', paint);
+
+async function start() {
+  const id = await db.get('kv', 'active');
+  closePanel();
+  P = id ? await packs.load(id) : null; sheet = null;
+  const f = await db.get('kv', 'floor');
+  floor = P?.floors.includes(f) ? f : null;
+  home();
+}
+
+let offline = false;
+async function worker() {
+  if (!('serviceWorker' in navigator)) return;
+  const r = await navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' });
+  // 有新版時只提醒，使用者按下才更新
+  const offer = () => { if (r.waiting && navigator.serviceWorker.controller) { $('update').replaceChildren(h('div', {}, 'App 有新版本。更新不會影響已匯入的圖面。'), h('div', { className: 'row' }, btn('稍後', () => { $('update').hidden = true; }, 'w'), btn('立即更新', () => { asked = true; r.waiting.postMessage('update'); }, 'w go'))); $('update').hidden = false; } };
+  let asked = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (asked) location.reload(); });
+  r.addEventListener('updatefound', () => r.installing?.addEventListener('statechange', offer));
+  offer();
+  await navigator.serviceWorker.ready; offline = true;
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && navigator.onLine) r.update().catch(() => {}); });
+}
+
+$('p-home').onclick = () => { closePanel(); home(); };
+$('p-up').onclick = () => openFloor(P.floors[P.floors.indexOf(floor) + 1]);
+$('p-down').onclick = () => openFloor(P.floors[P.floors.indexOf(floor) - 1]);
+$('p-floor').onclick = () => dialog('選擇樓層', floorGrid(f => { $('dlg').close(); openFloor(f); }).flat(), [['取消']]);
+$('p-find').onclick = find;
+$('p-zoom').onclick = e => { const z = e.target.dataset.z; if (z) +z ? plan.zoom(+z) : fitPlan(); };
+$('f-zoom').onclick = e => { const z = e.target.dataset.z; if (z) +z ? full.zoom(+z) : full.fit(cur.box); };
+$('f-close').onclick = closeFull;
+$('f-frame').onclick = () => openFull(cur.d, cur.file, !cur.frame);
+
+(async () => {
+  try {
+    theme = await db.get('kv', 'theme') || 'auto'; paint();
+    persisted = await navigator.storage?.persisted?.() || await navigator.storage?.persist?.() || false;
+    await start();
+  } catch (e) {
+    console.error(e); paint();
+    $('home').replaceChildren(h('h1', {}, '工地鋼筋檢核器'), h('div', { className: 'card bad' }, h('b', {}, '無法讀取手機裡的資料'), h('p', {}, '請關閉 App 再重新開啟。如果使用私密瀏覽，請改用一般模式。')));
+  }
+  worker().catch(console.error);
+})();

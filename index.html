@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="zh-Hant-TW">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob:; connect-src 'self'; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex,nofollow">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="鋼筋檢核">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="format-detection" content="telephone=no">
+<title>工地鋼筋檢核器</title>
+<link rel="manifest" href="app.webmanifest">
+<link rel="apple-touch-icon" href="icons/180.png">
+<link rel="icon" href="icons/192.png">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<div id="update" hidden></div>
+<main id="home" class="page"></main>
+<section id="plan" hidden>
+  <header class="bar">
+    <button id="p-home" class="ic" aria-label="回首頁">‹ 首頁</button>
+    <button id="p-down" class="ic" aria-label="下一層">▼</button>
+    <button id="p-floor" class="floor" aria-label="選擇樓層"></button>
+    <button id="p-up" class="ic" aria-label="上一層">▲</button>
+    <button id="p-find" class="ic" aria-label="搜尋編號">搜尋</button>
+  </header>
+  <div class="note" id="p-note"></div>
+  <div id="p-view" class="view"></div>
+  <div class="zoom" id="p-zoom"><button data-z="1.6" aria-label="放大">＋</button><button data-z="0.625" aria-label="縮小">－</button><button data-z="0" aria-label="看全圖">全圖</button></div>
+  <div id="toast" role="status" hidden></div>
+  <aside id="panel" hidden></aside>
+</section>
+<section id="full" hidden>
+  <header class="bar"><button id="f-close" class="ic">‹ 返回</button><div id="f-title"></div><button id="f-frame" class="ic">整張圖</button></header>
+  <div class="note" id="f-note"></div>
+  <div id="f-view" class="view"></div>
+  <div class="zoom" id="f-zoom"><button data-z="1.6" aria-label="放大">＋</button><button data-z="0.625" aria-label="縮小">－</button><button data-z="0" aria-label="回到原範圍">還原</button></div>
+</section>
+<section id="find" class="page" hidden></section>
+<main id="settings" class="page" hidden></main>
+<dialog id="dlg"></dialog>
+<input type="file" id="file" accept=".zip,application/zip,application/x-zip-compressed" hidden>
+<noscript>請開啟 JavaScript 才能使用。</noscript>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>

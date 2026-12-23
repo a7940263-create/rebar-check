@@ -1,7 +1,9 @@
 :root{--bg:#fff;--fg:#000;--mut:#3c4650;--card:#fff;--line:#5b6570;--acc:#0b4a8f;--on:#fff;--warnb:#fff0c2;--warn:#5a3a00;--badb:#ffe3df;--bad:#8f1b13;--t:env(safe-area-inset-top);
-/* iPhone 直向時，狀態列下方約 36 點有系統的模糊效果，按鈕要避開；橫向沒有狀態列（--t 為 0）就不留 */
---top:calc(var(--t) + max(6px,min(42px,var(--t))));--b:env(safe-area-inset-bottom);color-scheme:light}
+--top:calc(var(--t) + 6px);--b:env(safe-area-inset-bottom);color-scheme:light}
 :root[data-theme=dark]{--bg:#12181f;--fg:#f4f7fa;--mut:#b9c4cf;--card:#1d262f;--line:#5d6b78;--acc:#8cc4ff;--on:#06233f;--warnb:#4a3500;--warn:#ffe4a0;--badb:#571812;--bad:#ffd2cc;color-scheme:dark}
+/* 主畫面 App 直向時，狀態列下方約 36 點有系統的模糊效果，按鈕要避開。
+   有些 iPhone 的網頁從狀態列下面才開始，--t 會是 0，所以不能靠 --t 判斷。橫向沒有狀態列，不留 */
+@media (orientation:portrait){:root.app{--top:calc(var(--t) + 42px)}}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}[hidden]{display:none!important}
 /* 不用 position:fixed：iPhone 主畫面 App 轉向後，固定位置的按鈕會看得到卻按不到（WebKit 254861、336512） */
 html{height:var(--vh,100%);overflow:hidden}body{position:relative;margin:0;height:100%;overflow:hidden;background:var(--bg);color:var(--fg);font:17px/1.55 -apple-system,'PingFang TC','Noto Sans TC','Microsoft JhengHei',sans-serif;-webkit-text-size-adjust:100%;touch-action:manipulation}

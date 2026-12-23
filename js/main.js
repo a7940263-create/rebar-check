@@ -25,6 +25,8 @@ const safe = f => async (...a) => { try { return await f(...a); } catch (e) { fa
 let tt;
 function toast(t) { $('toast').textContent = t; $('toast').hidden = false; clearTimeout(tt); tt = setTimeout(() => { $('toast').hidden = true; }, 3200); }
 
+document.documentElement.classList.toggle('app', standalone);
+
 // ───── 轉向後重新對齊 ─────
 // iPhone 主畫面 App 轉向、收起鍵盤或回到前景後，畫面和觸控位置可能錯開。
 // 高度改 1 點、捲動 1 點再還原，讓系統重新計算觸控位置。
@@ -45,7 +47,7 @@ async function settle(why) {
     scrollTo(0, 0); root.scrollTop = 0; document.body.scrollTop = 0;
   }
   const v = visualViewport;
-  note(`${why} 畫面${innerWidth}x${innerHeight} 可見${v?.width | 0}x${v?.height | 0} 偏移${v?.offsetTop | 0},${scrollY | 0} 螢幕${screen.width}x${screen.height} 比例${v?.scale?.toFixed(2)}`);
+  note(`${why} 畫面${innerWidth}x${innerHeight} 可見${v?.width | 0}x${v?.height | 0} 偏移${v?.offsetTop | 0},${scrollY | 0} 螢幕${screen.width}x${screen.height} 比例${v?.scale?.toFixed(2)} 上緣${getComputedStyle($('home')).paddingTop}`);
 }
 let size = `${innerWidth}x${innerHeight}`;
 addEventListener('resize', () => { const s = `${innerWidth}x${innerHeight}`; if (s !== size) { size = s; settle('大小'); } });
@@ -211,7 +213,7 @@ const settings = safe(async () => {
     h('h2', {}, '畫面'), h('div', { className: 'row' }, th.map(([k, t]) => btn((theme === k ? '✓ ' : '') + t, safe(async () => { await db.setKv('theme', k); theme = k; paint(); settings(); })))),
     h('h2', {}, '手機儲存'), h('div', { className: 'card' }, h('div', {}, persisted ? '✓ 手機已同意長期保存資料' : '⚠ 手機尚未同意長期保存。空間不足或很久沒開時，圖面可能被清掉，需要重新匯入。'), est?.usage ? h('div', { className: 'm' }, `目前使用約 ${(est.usage / 1e6).toFixed(0)} MB`) : null, standalone ? null : h('div', { className: 'm' }, '目前在瀏覽器裡開啟，不是主畫面 App。')),
     h('h2', {}, '說明'), h('div', { className: 'card' }, h('b', {}, '樓層怎麼看'), h('p', {}, FLOOR_NOTE), h('b', {}, '離線使用'), h('p', {}, offline ? '✓ 程式已存在手機，沒有網路也能開啟。' : '程式還沒存進手機。請在有網路時開著 App 幾秒，再回來看這裡。'),
-      h('div', { className: 'm' }, `App 版本：${ver || '尚未安裝'}`)),
+      h('div', { className: 'm' }, `App 版本：${ver || '尚未安裝'}`), h('div', { className: 'm' }, `畫面 ${innerWidth}x${innerHeight}／螢幕 ${screen.width}x${screen.height}／${standalone ? '主畫面 App' : '瀏覽器'}`)),
     h('details', { className: 'card' }, h('summary', {}, '按鈕沒反應時的檢查記錄'), h('p', { className: 'm' }, '只記畫面大小和按的位置，不會傳出去。關掉 App 就清除。'), h('div', { className: 'log' }, log.slice().reverse().join('\n') || '沒有記錄')));
   show('settings');
 });

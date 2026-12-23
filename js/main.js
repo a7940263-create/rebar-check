@@ -1,6 +1,9 @@
 import * as db from './db.js';
 import * as packs from './pack.js';
 import { Viewer, parse } from './viewer.js';
+import * as rec from './records.js';
+import * as ins from './inspect.js';
+import * as backup from './backup.js';
 
 const $ = i => document.getElementById(i);
 const h = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids.flat(9).filter(k => k != null && k !== false)); return e; };
@@ -13,10 +16,12 @@ const FLOOR_NOTE = 'N 樓的柱，是立在 N 樓樓板上的柱；N 樓的梁�
 
 let P = null, floor = null, sheet = null, sel = null, plan = null, full = null, persisted = null, theme = 'auto', urls = [];
 
-const show = id => { for (const p of ['home', 'plan', 'find', 'settings']) $(p).hidden = p !== id; };
-function dialog(title, body, acts) {
+let offer = null;
+const show = id => { for (const p of ['home', 'plan', 'find', 'settings', 'sub']) $(p).hidden = p !== id; if (id === 'home') offer?.(); else $('update').hidden = true; };
+function dialog(title, body, acts, onCancel) {
   const d = $('dlg');
   if (d.open) d.close();
+  d.oncancel = e => { if (d.querySelector('progress')) e.preventDefault(); else onCancel?.(); };
   d.replaceChildren(h('h2', {}, title), ...body, ...acts.map(([t, f, c]) => btn(t, () => { d.close(); f?.(); }, 'w ' + (c || ''))));
   d.showModal();
 }
@@ -60,10 +65,13 @@ document.addEventListener('pointerdown', e => note(`按 ${e.clientX | 0},${e.cli
 
 // ───── 首頁 ─────
 const floorGroups = () => [['屋突', f => /^(R\d|PF)/.test(f)], ['地上', f => /^\d/.test(f)], ['地下', f => !/^(R\d|PF|\d)/.test(f)]].map(([n, t]) => [n, P.floors.filter(t)]).filter(g => g[1].length);
-const floorGrid = pick => floorGroups().map(([n, fs]) => [h('h2', {}, n), h('div', { className: 'floors' }, fs.map(f => btn(f, () => pick(f), f === floor ? 'on' : '')))]);
+const floorGrid = (pick, sum = P && ins.summary()) => floorGroups().map(([n, fs]) => [h('h2', {}, n), h('div', { className: 'floors' }, fs.map(f => { const n = sum?.floors.get(f), b = btn(f, () => pick(f), f === floor ? 'on' : ''); if (n) b.append(h('small', {}, [n.fail && `✕${n.fail}`, n.changed && `↻${n.changed}`].filter(Boolean).join(' '))); return b; }))]);
 const statusCard = m => h('div', { className: 'card' + (m.status === '已核定' ? '' : ' warn') }, h('b', {}, `圖面版次：${m.version}`), h('div', {}, m.status === '已核定' ? '已核定' : `⚠ ${m.status}，請勿當作核定圖使用`));
 
-function home() {
+const lists = v => () => ins.enter(v, home);
+const home = safe(async () => {
+  closePanel();
+  const last = await db.get('kv', 'backup'), draft = P && await ins.resume(), sum = P && ins.summary();
   const top = h('div', { className: 'row' }, h('h1', {}, '工地鋼筋檢核器'), btn('設定', settings));
   const out = [top];
   if (!P) {
@@ -71,10 +79,15 @@ function home() {
       h('p', {}, '在這裡匯入的圖面，主畫面的 App 可能讀不到，請先完成這三步：'),
       h('ol', {}, h('li', {}, '按 Safari 的「分享」按鈕（方框加向上箭頭）'), h('li', {}, '往下找到「加入主畫面」並按「加入」'), h('li', {}, '回到主畫面，點「鋼筋檢核」圖示開啟，再匯入圖面'))));
     out.push(h('div', { className: 'card' }, h('b', {}, '還沒有圖面'), h('p', {}, '請選擇電腦產生的「圖面包_版次.zip」。檔案只會存在這支手機裡，不會上傳。'), btn('匯入圖面包', pickFile, ios && !standalone ? 'w' : 'w go')));
-  } else out.push(statusCard(P.meta), h('p', { className: 'm' }, '選擇樓層'), ...floorGrid(openFloor).flat(), h('div', { className: 'card' }, h('b', {}, '樓層怎麼看'), h('p', {}, FLOOR_NOTE)));
+  } else out.push(statusCard(P.meta), ...[draft,
+    sum.changed ? btn(`↻ 需重新確認 ${sum.changed} 個`, lists(ins.changedView), 'w chg') : null,
+    sum.defects ? btn(sum.open ? `✕ 未改善缺失 ${sum.open} 筆` : `缺失清單（全部已改善）`, lists(ins.defectsView()), 'w' + (sum.open ? ' bad' : '')) : null,
+    sum.gone ? btn(`舊版構件 ${sum.gone} 個`, lists(ins.goneView), 'w') : null,
+    sum.records ? h('div', { className: 'card' }, h('div', {}, `未上傳 ${sum.records} 筆，只存在這支手機。`), h('div', { className: 'm' }, last ? `上次備份：${day(last.at)}（${last.count} 筆）` : '還沒有備份過。'), btn('匯出備份', exportBackup, 'w')) : null].filter(Boolean),
+    h('p', { className: 'm' }, '選擇樓層'), ...floorGrid(openFloor, sum).flat(), h('div', { className: 'card' }, h('b', {}, '樓層怎麼看'), h('p', {}, FLOOR_NOTE)));
   $('home').replaceChildren(...out);
   show('home');
-}
+});
 
 // ───── 平面圖 ─────
 const openFloor = safe(async f => {
@@ -102,7 +115,7 @@ function fitPlan() {
   const X = Object.values(sheet.ax), Y = Object.values(sheet.ay), g = 380;
   plan.fit(X.length && Y.length ? [Math.max(0, Math.min(...X) - g), Math.max(0, Math.min(...Y) - g), Math.min(sheet.w, Math.max(...X) + g), Math.min(sheet.h, Math.max(...Y) + g)] : undefined);
 }
-const mark = () => plan.rects([...P.byFloor.get(floor).filter(m => m !== sel).map(m => ({ box: m.box, cls: 'mb' })), ...(sel ? [{ box: sel.box, cls: 'sel' }] : [])]);
+const mark = () => plan.rects([...P.byFloor.get(floor).filter(m => m !== sel).map(m => { const st = ins.statusOf(m); return { box: m.box, cls: `mb s-${st}`, sym: rec.STATE[st][0], st }; }), ...(sel ? [{ box: sel.box, cls: 'sel' }] : [])]);
 
 // 點選範圍在畫面上至少 44×44；重疊時列出來讓使用者選
 function tap(px, py) {
@@ -149,7 +162,7 @@ const openMember = safe(async m => {
     }
   }
   const p = $('panel');
-  p.replaceChildren(h('div', { className: 'top row' }, h('div', {}, h('h1', {}, `${floor} ${m.type} ${m.no}`), h('div', { className: 'm' }, `位置 ${m.grid}`)), btn('關閉', closePanel)), ...body);
+  p.replaceChildren(h('div', { className: 'top row' }, h('div', {}, h('h1', {}, `${floor} ${m.type} ${m.no}`), h('div', { className: 'm' }, `位置 ${m.grid}`)), btn('關閉', closePanel)), h('div', { className: 'row' }, ins.chip(ins.statusOf(m)), h('span', {}, `已查 ${ins.progress(m)}`)), btn('查驗這個構件', () => ins.enter(ins.checkView(m), async () => { show('plan'); await openMember(m); }), 'w go'), ...body);
   p.hidden = false; p.scrollTop = 0; $('p-zoom').hidden = true;
   place();
 });
@@ -163,17 +176,17 @@ new ResizeObserver(() => requestAnimationFrame(place)).observe($('p-view'));
 
 // ───── 詳圖全螢幕 ─────
 let cur = null;
-const openFull = safe(async (d, file, frame = false) => {
-  $('f-title').textContent = d.label;
+const openFull = safe(async (d, file, frame = false, pk = P) => {
+  $('f-title').textContent = (pk === P ? '' : `舊版 ${pk.meta.version}　`) + d.label;
   $('f-frame').hidden = !d.edit; $('f-frame').textContent = frame ? '只看詳圖' : '整張圖';
   $('full').hidden = false;
   full ??= new Viewer($('f-view'));
-  const crop = parse(await P.zip.text(file));
-  if (!frame) { cur = { d, file, frame, box: undefined }; full.set(crop, true); }
+  const crop = parse(await pk.zip.text(file));
+  if (!frame) { cur = { d, file, frame, pk, box: undefined }; full.set(crop, true); }
   else {
     const e = d.edit, [ox, oy] = e.o, b = [ox + e.box[0], oy - e.box[3], ox + e.box[2], oy - e.box[1]], rs = [{ box: b, cls: 'crop' }], k = crop.querySelector('.mark');
     if (k) { const g = n => +k.getAttribute(n), x = ox + g('x') - d.view[2], y = oy + g('y') - d.view[3]; rs.push({ box: [x, y, x + g('width'), y + g('height')], cls: 'sel' }); }
-    full.set(parse(await P.zip.text(e.file))); full.rects(rs); cur = { d, file, frame, box: b };
+    full.set(parse(await pk.zip.text(e.file))); full.rects(rs); cur = { d, file, frame, pk, box: b };
   }
   $('f-note').textContent = `自動配對，請核對圖說。${frame ? '粗紅框是目標名稱，虛線是詳圖範圍，可拖曳看相鄰的部分。' : '字太小時請按＋，或把手機轉橫。'}`;
   full.fit(cur.box);
@@ -199,7 +212,7 @@ function find() {
   $('find').replaceChildren(h('div', { className: 'row' }, h('h1', {}, '搜尋編號'), btn('關閉', () => show('plan'))), q, res);
   show('find'); q.focus();
 }
-const go = async m => { document.activeElement?.blur(); if (m.floor !== floor) await openFloor(m.floor); show('plan'); await nap(60); openMember(m); };
+const go = async m => { document.activeElement?.blur(); if (m.floor !== floor || !sheet) await openFloor(m.floor); show('plan'); await nap(60); openMember(m); };
 
 // ───── 設定、匯入 ─────
 const settings = safe(async () => {
@@ -210,6 +223,8 @@ const settings = safe(async () => {
     h('h2', {}, '圖面'), ...list.map(i => h('div', { className: 'card' }, h('b', {}, i.version), h('div', {}, `${i.status}　電腦產生：${day(i.created)}`), h('div', { className: 'm' }, `柱 ${i.counts.柱}、梁 ${i.counts.梁}、版 ${i.counts.版}`),
       P?.id === i.id ? h('div', {}, '✓ 目前使用') : btn('改用這一版', () => ask(i, () => db.setKv('active', i.id)), 'w'))),
     btn('匯入圖面包', pickFile, 'w go'),
+    h('h2', {}, '查驗'), h('div', { className: 'card' }, h('div', {}, `檢查人：${ins.getInspector() || '（未填）'}`), btn('修改檢查人', editName, 'w'), btn('設定標準值', () => ins.enter(ins.standardsView, settings), 'w')),
+    h('h2', {}, '備份'), h('div', { className: 'card' }, h('div', {}, `紀錄 ${rec.count()} 筆`), h('div', { className: 'm' }, '備份含全部紀錄和照片。換手機或手機故障時，可以用備份還原。'), btn('匯出備份', exportBackup, 'w'), btn('從備份還原', () => { $('restore').value = ''; $('restore').click(); }, 'w')),
     h('h2', {}, '畫面'), h('div', { className: 'row' }, th.map(([k, t]) => btn((theme === k ? '✓ ' : '') + t, safe(async () => { await db.setKv('theme', k); theme = k; paint(); settings(); })))),
     h('h2', {}, '手機儲存'), h('div', { className: 'card' }, h('div', {}, persisted ? '✓ 手機已同意長期保存資料' : '⚠ 手機尚未同意長期保存。空間不足或很久沒開時，圖面可能被清掉，需要重新匯入。'), est?.usage ? h('div', { className: 'm' }, `目前使用約 ${(est.usage / 1e6).toFixed(0)} MB`) : null, standalone ? null : h('div', { className: 'm' }, '目前在瀏覽器裡開啟，不是主畫面 App。')),
     h('h2', {}, '說明'), h('div', { className: 'card' }, h('b', {}, '樓層怎麼看'), h('p', {}, FLOOR_NOTE), h('b', {}, '離線使用'), h('p', {}, offline ? '✓ 程式已存在手機，沒有網路也能開啟。' : '程式還沒存進手機。請在有網路時開著 App 幾秒，再回來看這裡。'),
@@ -218,8 +233,38 @@ const settings = safe(async () => {
   show('settings');
 });
 const pickFile = () => { $('file').value = ''; $('file').click(); };
-const ask = (i, act) => dialog('換用這份圖面？', [h('dl', {}, [['版次', i.version], ['狀態', i.status], ['產生', day(i.created)], ['構件', `柱 ${i.counts.柱}、梁 ${i.counts.梁}、版 ${i.counts.版}`]].map(([a, b]) => [h('dt', {}, a), h('dd', {}, b)])), i.status === '已核定' ? null : h('div', { className: 'card warn' }, `這份圖是「${i.status}」。`), P ? h('p', { className: 'm' }, `目前使用：${P.meta.version}。舊圖面會保留，可以再切換回來。`) : null].filter(Boolean),
+function editName() {
+  const q = h('input', { type: 'text', maxLength: 40, value: ins.getInspector(), autocomplete: 'off' });
+  dialog('檢查人姓名', [q], [['儲存', safe(async () => { await ins.setInspector(q.value); settings(); }), 'go'], ['取消']]);
+}
+const working = t => { const bar = h('progress', { max: 1, value: 0 }); dialog(t, [h('p', {}, '請不要關閉 App。'), bar], []); return v => { bar.value = v; }; };
+// 先做好檔案再請使用者按一次：iPhone 只允許在按下的當下開啟分享
+const exportBackup = safe(async () => {
+  let b;
+  try { b = await backup.make(working('正在整理備份')); } finally { $('dlg').close(); }
+  const done = async () => { await db.setKv('backup', { at: rec.iso(Date.now()), count: b.count }); if (!$('home').hidden) home(); else if (!$('settings').hidden) settings(); };
+  dialog('備份準備好了', [h('p', {}, `紀錄 ${b.count} 筆、照片 ${b.photos} 張，共 ${(b.file.size / 1e6).toFixed(1)} MB。`), b.missing ? h('div', { className: 'card bad' }, `有 ${b.missing} 張照片在手機裡找不到。`) : null, h('p', {}, '建議選「儲存到檔案」，放到 iCloud 雲碟。備份含工地照片，請勿公開分享。')].filter(Boolean),
+    [['儲存備份檔', safe(async () => {
+      if (navigator.canShare?.({ files: [b.file] })) { try { await navigator.share({ files: [b.file] }); } catch (e) { if (e.name === 'AbortError') return; throw e; } }
+      else { const u = URL.createObjectURL(b.file); h('a', { href: u, download: b.file.name }).click(); setTimeout(() => URL.revokeObjectURL(u), 60000); }
+      await done();
+    }), 'go'], ['取消']]);
+});
+$('restore').onchange = safe(async () => {
+  const f = $('restore').files[0];
+  if (!f) return;
+  let r;
+  try { working('正在檢查備份'); r = await backup.read(await f.arrayBuffer()); } finally { $('dlg').close(); }
+  dialog('還原這份備份？', [h('p', {}, `備份時間 ${day(r.b.created)}，共 ${r.b.records.length} 筆紀錄、${r.b.photos.length} 張照片。`), h('p', {}, `會加入手機裡沒有的 ${r.fresh.length} 筆，現有紀錄不會被蓋掉。`)],
+    [['還原', safe(async () => { try { await backup.restore(r, working('正在還原')); } finally { $('dlg').close(); } dialog('還原完成', [h('p', {}, `手機裡現在有 ${rec.count()} 筆紀錄。`)], [['知道了', settings]]); }), 'go'], ['取消']]);
+});
+const ask = safe(async (i, act) => {
+  if (await rec.draft()) return dialog('查驗還沒存完', [h('p', {}, '有一筆查驗填到一半。請先回首頁存檔或捨棄，再換圖面。')], [['知道了']]);
+  const last = await db.get('kv', 'backup'), risk = rec.count() > (last?.count || 0);
+  dialog('換用這份圖面？', [h('dl', {}, [['版次', i.version], ['狀態', i.status], ['產生', day(i.created)], ['構件', `柱 ${i.counts.柱}、梁 ${i.counts.梁}、版 ${i.counts.版}`]].map(([a, b]) => [h('dt', {}, a), h('dd', {}, b)])), i.status === '已核定' ? null : h('div', { className: 'card warn' }, `這份圖是「${i.status}」。`), P ? h('p', { className: 'm' }, `目前使用：${P.meta.version}。舊圖面會保留，可以再切換回來。查驗紀錄和照片都會保留。`) : null,
+    risk ? h('div', { className: 'card warn' }, `有 ${rec.count() - (last?.count || 0)} 筆紀錄還沒上傳也還沒備份。建議先匯出備份。`) : null].filter(Boolean),
   [['確定使用', safe(async () => { await act(); await start(); }), 'go'], ['取消']]);
+});
 $('file').onchange = safe(async () => {
   const f = $('file').files[0];
   if (!f) return;
@@ -232,7 +277,6 @@ $('file').onchange = safe(async () => {
     ask(info, () => packs.save(info, buf));
   } catch (e) { $('dlg').close(); throw e; }
 });
-$('dlg').addEventListener('cancel', e => { if ($('dlg').querySelector('progress')) e.preventDefault(); });
 
 // ───── 啟動 ─────
 function paint() { document.documentElement.dataset.theme = theme === 'auto' ? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light') : theme; }
@@ -252,16 +296,16 @@ async function worker() {
   if (!('serviceWorker' in navigator)) return;
   const r = await navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' });
   // 有新版時只提醒，使用者按下才更新
-  const offer = () => { if (r.waiting && navigator.serviceWorker.controller) { $('update').replaceChildren(h('div', {}, 'App 有新版本。更新不會影響已匯入的圖面。'), h('div', { className: 'row' }, btn('稍後', () => { $('update').hidden = true; }, 'w'), btn('立即更新', () => { asked = true; r.waiting.postMessage('update'); }, 'w go'))); $('update').hidden = false; } };
+  offer = () => { if (r.waiting && navigator.serviceWorker.controller && !$('home').hidden) { $('update').replaceChildren(h('div', {}, 'App 有新版本。更新不會影響已匯入的圖面。'), h('div', { className: 'row' }, btn('稍後', () => { $('update').hidden = true; }, 'w'), btn('立即更新', () => { asked = true; r.waiting.postMessage('update'); }, 'w go'))); $('update').hidden = false; } };
   let asked = false;
   navigator.serviceWorker.addEventListener('controllerchange', () => { if (asked) location.reload(); });
-  r.addEventListener('updatefound', () => r.installing?.addEventListener('statechange', offer));
+  r.addEventListener('updatefound', () => r.installing?.addEventListener('statechange', () => offer()));
   offer();
   await navigator.serviceWorker.ready; offline = true;
   document.addEventListener('visibilitychange', () => { if (!document.hidden && navigator.onLine) r.update().catch(() => {}); });
 }
 
-$('p-home').onclick = () => { closePanel(); home(); };
+$('p-home').onclick = home;
 $('p-up').onclick = () => openFloor(P.floors[P.floors.indexOf(floor) + 1]);
 $('p-down').onclick = () => openFloor(P.floors[P.floors.indexOf(floor) - 1]);
 $('p-floor').onclick = () => dialog('選擇樓層', floorGrid(f => { $('dlg').close(); openFloor(f); }).flat(), [['取消']]);
@@ -269,12 +313,14 @@ $('p-find').onclick = find;
 $('p-zoom').onclick = e => { const z = e.target.dataset.z; if (z) +z ? plan.zoom(+z) : fitPlan(); };
 $('f-zoom').onclick = e => { const z = e.target.dataset.z; if (z) +z ? full.zoom(+z) : full.fit(cur.box); };
 $('f-close').onclick = closeFull;
-$('f-frame').onclick = () => openFull(cur.d, cur.file, !cur.frame);
+$('f-frame').onclick = () => openFull(cur.d, cur.file, !cur.frame, cur.pk);
 
 (async () => {
   try {
     theme = await db.get('kv', 'theme') || 'auto'; paint();
     persisted = await navigator.storage?.persisted?.() || await navigator.storage?.persist?.() || false;
+    await ins.init({ h, btn, dialog, safe, fail, show, openFull, home, PackError: packs.PackError, pack: () => P, clear: clearUrls,
+      url: b => { const u = URL.createObjectURL(b); urls.push(u); return u; }, locate: m => go(m), oldPack: async id => (id && id !== P.id ? packs.load(id) : null) });
     await start();
   } catch (e) {
     console.error(e); paint();

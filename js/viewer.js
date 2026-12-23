@@ -4,6 +4,8 @@ const OK = new Set(['svg', 'g', 'path', 'text', 'tspan', 'rect', 'style']);
 const CSS = `:host{display:block;position:relative;overflow:hidden;background:#fff;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
 .stage{position:absolute;left:-50%;top:-50%;width:200%;height:200%;transform-origin:25% 25%}.stage>svg{display:block;width:100%;height:100%}.stage>svg>svg{overflow:visible}.stage>svg>svg.clip{overflow:hidden}
 rect.mb{fill:#5b6570;fill-opacity:.13;stroke:#5b6570;stroke-opacity:.55;stroke-width:1;vector-effect:non-scaling-stroke}
+rect.s-doing{fill:#e0a800;fill-opacity:.4;stroke:#8a6500;stroke-opacity:1}rect.s-pass{fill:#1b8a3f;fill-opacity:.38;stroke:#0d5c27;stroke-opacity:1;stroke-width:2}rect.s-fail{fill:#d40000;fill-opacity:.38;stroke:#a00000;stroke-opacity:1;stroke-width:2}rect.s-changed{fill:#ff7a00;fill-opacity:.42;stroke:#b34700;stroke-opacity:1;stroke-width:2}
+text.sy{font:700 64px -apple-system,sans-serif;text-anchor:middle;dominant-baseline:central;stroke:#fff;stroke-width:12;paint-order:stroke;pointer-events:none}text.s-doing{fill:#6b4e00}text.s-pass{fill:#0d5c27}text.s-fail{fill:#a00000}text.s-changed{fill:#b34700}
 rect.sel{fill:#ff6a00;fill-opacity:.22;stroke:#d40000;stroke-width:4;vector-effect:non-scaling-stroke}
 rect.crop{fill:none;stroke:#d40000;stroke-width:2;stroke-dasharray:8 5;vector-effect:non-scaling-stroke}`;
 
@@ -43,11 +45,16 @@ export class Viewer {
   }
 
   rects(list) {
-    this.layer.replaceChildren(...list.map(({ box: b, cls }) => {
+    this.layer.replaceChildren(...list.flatMap(({ box: b, cls, sym, st }) => {
       const r = document.createElementNS(NS, 'rect');
       r.setAttribute('class', cls);
       r.setAttribute('x', b[0]); r.setAttribute('y', b[1]); r.setAttribute('width', b[2] - b[0]); r.setAttribute('height', b[3] - b[1]);
-      return r;
+      if (!sym) return [r];
+      const t = document.createElementNS(NS, 'text'), tall = b[3] - b[1] > b[2] - b[0];
+      t.setAttribute('class', `sy s-${st}`); t.textContent = sym;
+      // 符號放在編號旁邊，不蓋住文字
+      t.setAttribute('x', tall ? (b[0] + b[2]) / 2 : b[2] + 34); t.setAttribute('y', tall ? b[1] - 34 : (b[1] + b[3]) / 2);
+      return [r, t];
     }));
   }
 

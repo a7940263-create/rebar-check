@@ -19,7 +19,7 @@
 </head>
 <body>
 <div id="update" hidden></div>
-<main id="home" class="page"></main>
+<main id="home" class="page"><h1>工地鋼筋檢核器</h1><p>載入中……</p><p class="m">如果一直停在這裡，請確認網路後，關掉再重新開啟。</p></main>
 <section id="plan" hidden>
   <header class="bar">
     <button id="p-home" class="ic" aria-label="回首頁">‹ 首頁</button>
@@ -40,10 +40,15 @@
   <div id="f-view" class="view"></div>
   <div class="zoom" id="f-zoom"><button data-z="1.6" aria-label="放大">＋</button><button data-z="0.625" aria-label="縮小">－</button><button data-z="0" aria-label="回到原範圍">還原</button></div>
 </section>
+<section id="sub" hidden>
+  <header class="bar"><button id="s-back" class="ic">‹ 返回</button><div id="s-title"></div><button id="s-act" class="ic" hidden></button></header>
+  <div id="s-body"></div>
+</section>
 <section id="find" class="page" hidden></section>
 <main id="settings" class="page" hidden></main>
 <dialog id="dlg"></dialog>
 <input type="file" id="file" accept=".zip,application/zip,application/x-zip-compressed" hidden>
+<input type="file" id="restore" accept=".zip,application/zip,application/x-zip-compressed" hidden>
 <noscript>請開啟 JavaScript 才能使用。</noscript>
 <script type="module" src="js/main.js"></script>
 </body>

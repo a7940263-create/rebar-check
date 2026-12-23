@@ -7,7 +7,7 @@ const bad = m => { throw new PackError(m); };
 const BROKEN = '檔案不完整或已損壞。請在電腦上重新下載圖面包，再傳到手機。';
 
 const CRC = Uint32Array.from({ length: 256 }, (_, n) => { for (let k = 0; k < 8; k++) n = n & 1 ? 0xedb88320 ^ (n >>> 1) : n >>> 1; return n; });
-const crc32 = u => { let c = -1; for (let i = 0; i < u.length; i++) c = CRC[(c ^ u[i]) & 255] ^ (c >>> 8); return (c ^ -1) >>> 0; };
+export const crc32 = u => { let c = -1; for (let i = 0; i < u.length; i++) c = CRC[(c ^ u[i]) & 255] ^ (c >>> 8); return (c ^ -1) >>> 0; };
 
 export class Zip {
   constructor(buf) {
@@ -26,7 +26,9 @@ export class Zip {
     }
   }
 
-  async text(name) {
+  async text(name) { return new TextDecoder().decode(await this.bytes(name)); }
+
+  async bytes(name) {
     const f = this.files.get(name), v = new DataView(this.buf);
     if (!f || f.off + 30 > this.buf.byteLength || v.getUint32(f.off, true) !== 0x04034b50) bad(BROKEN);
     const at = f.off + 30 + v.getUint16(f.off + 26, true) + v.getUint16(f.off + 28, true);
@@ -37,7 +39,7 @@ export class Zip {
       else if (f.method !== 0) bad(BROKEN);
     } catch { bad(BROKEN); }
     if (u.length !== f.size || crc32(u) !== f.crc) bad(BROKEN);
-    return new TextDecoder().decode(u);
+    return u;
   }
 }
 
@@ -84,5 +86,5 @@ export async function load(id) {
   for (const x of m.members) byFloor.get(x.floor)?.push(x);
   const doubts = new Map();
   for (const k of m.known) if (k.still) for (const i of k.members) doubts.set(i, k);
-  return { id, zip, meta: m.meta, floors, sheetOf, byFloor, members: m.members, doubts, details: new Map(m.details.map(d => [d.id, d])) };
+  return { id, zip, meta: m.meta, floors, sheetOf, byFloor, members: m.members, byId: new Map(m.members.map(x => [x.id, x])), doubts, details: new Map(m.details.map(d => [d.id, d])) };
 }

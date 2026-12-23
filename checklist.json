@@ -1,0 +1,37 @@
+{
+  "說明": "source：auto＝圖面自動帶入（value 是配筋表欄位），detail＝看詳圖，pending＝待補詳圖，blank＝由使用者自己填標準值。id 不可更改，舊紀錄靠它對應。",
+  "柱": [
+    {"id": "c-size", "name": "斷面尺寸", "source": "auto", "value": "斷面尺寸"},
+    {"id": "c-main", "name": "主筋號數與根數", "source": "auto", "value": "主筋"},
+    {"id": "c-hoop-conf", "name": "圍束區箍筋號數與間距", "source": "auto", "value": "圍束區箍筋"},
+    {"id": "c-hoop", "name": "非圍束區箍筋號數與間距", "source": "auto", "value": "非圍束區箍筋"},
+    {"id": "c-hoop-joint", "name": "梁柱接頭箍筋", "source": "auto", "value": "梁柱接頭箍筋"},
+    {"id": "c-conf-len", "name": "圍束區範圍長度", "source": "blank"},
+    {"id": "c-tie", "name": "繫筋數量與位置", "source": "detail"},
+    {"id": "c-hook", "name": "箍筋彎鉤角度與方向", "source": "blank"},
+    {"id": "c-splice", "name": "主筋搭接／續接位置與長度", "source": "blank"},
+    {"id": "c-cover", "name": "保護層與墊塊", "source": "blank"}
+  ],
+  "梁": [
+    {"id": "b-size", "name": "斷面尺寸", "source": "auto", "value": "size"},
+    {"id": "b-top", "name": "上層主筋（左端／中央／右端）", "source": "detail"},
+    {"id": "b-bottom", "name": "下層主筋（左端／中央／右端）", "source": "detail"},
+    {"id": "b-hoop", "name": "箍筋號數與間距（各區段）", "source": "detail"},
+    {"id": "b-side", "name": "腰筋／扭力筋", "source": "detail"},
+    {"id": "b-cutoff", "name": "主筋截斷位置", "source": "detail"},
+    {"id": "b-anchor", "name": "端部錨定長度與彎鉤", "source": "blank"},
+    {"id": "b-splice", "name": "搭接／續接位置與長度", "source": "blank"},
+    {"id": "b-cover", "name": "保護層與墊塊", "source": "blank"},
+    {"id": "b-sleeve", "name": "穿梁套管位置與補強", "source": "blank"}
+  ],
+  "版": [
+    {"id": "s-thick", "name": "版厚", "source": "auto", "value": "size"},
+    {"id": "s-top", "name": "短向／長向上層筋", "source": "pending"},
+    {"id": "s-bottom", "name": "短向／長向下層筋", "source": "pending"},
+    {"id": "s-corner", "name": "角隅補強筋（圖註：詳 S7-7）", "source": "pending"},
+    {"id": "s-opening", "name": "開口補強筋", "source": "blank"},
+    {"id": "s-chair", "name": "上層筋支撐（馬椅）", "source": "blank"},
+    {"id": "s-cover", "name": "保護層與墊塊", "source": "blank"},
+    {"id": "s-conduit", "name": "管線配置與間距", "source": "blank"}
+  ]
+}

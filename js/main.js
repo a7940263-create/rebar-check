@@ -167,7 +167,7 @@ const openFull = safe(async (d, file, frame = false) => {
   $('full').hidden = false;
   full ??= new Viewer($('f-view'));
   const crop = parse(await P.zip.text(file));
-  if (!frame) { cur = { d, file, frame, box: undefined }; full.set(crop); }
+  if (!frame) { cur = { d, file, frame, box: undefined }; full.set(crop, true); }
   else {
     const e = d.edit, [ox, oy] = e.o, b = [ox + e.box[0], oy - e.box[3], ox + e.box[2], oy - e.box[1]], rs = [{ box: b, cls: 'crop' }], k = crop.querySelector('.mark');
     if (k) { const g = n => +k.getAttribute(n), x = ox + g('x') - d.view[2], y = oy + g('y') - d.view[3]; rs.push({ box: [x, y, x + g('width'), y + g('height')], cls: 'sel' }); }

@@ -2,7 +2,7 @@
 const NS = 'http://www.w3.org/2000/svg';
 const OK = new Set(['svg', 'g', 'path', 'text', 'tspan', 'rect', 'style']);
 const CSS = `:host{display:block;position:relative;overflow:hidden;background:#fff;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
-.stage{position:absolute;left:-50%;top:-50%;width:200%;height:200%;transform-origin:25% 25%}.stage>svg{display:block;width:100%;height:100%}.stage>svg>svg{overflow:hidden}
+.stage{position:absolute;left:-50%;top:-50%;width:200%;height:200%;transform-origin:25% 25%}.stage>svg{display:block;width:100%;height:100%}.stage>svg>svg{overflow:visible}.stage>svg>svg.clip{overflow:hidden}
 rect.mb{fill:#5b6570;fill-opacity:.13;stroke:#5b6570;stroke-opacity:.55;stroke-width:1;vector-effect:non-scaling-stroke}
 rect.sel{fill:#ff6a00;fill-opacity:.22;stroke:#d40000;stroke-width:4;vector-effect:non-scaling-stroke}
 rect.crop{fill:none;stroke:#d40000;stroke-width:2;stroke-dasharray:8 5;vector-effect:non-scaling-stroke}`;
@@ -29,10 +29,12 @@ export class Viewer {
     new ResizeObserver(() => this.resize()).observe(host);
   }
 
-  set(root) {
+  // clip：詳圖只畫截取範圍內的線；平面圖不裁切，圖邊的註記才不會被切掉
+  set(root, clip = false) {
+    root.classList.toggle('clip', clip);
     const [, , W, H] = root.getAttribute('viewBox').split(/\s+/).map(Number);
     this.W = W; this.H = H;
-    // 原圖放在裡層，超出圖面範圍的線不畫出來
+    // 原圖放在裡層，外層只負責縮放位置
     root.setAttribute('width', W); root.setAttribute('height', H);
     this.svg = document.createElementNS(NS, 'svg'); this.svg.setAttribute('preserveAspectRatio', 'none');
     this.layer = document.createElementNS(NS, 'g'); this.svg.append(root, this.layer);

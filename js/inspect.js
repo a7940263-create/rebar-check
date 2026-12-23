@@ -1,6 +1,7 @@
 // 查驗、缺失、變更、歷史等畫面。每一頁是一個函式，回傳標題與內容；用堆疊管理「返回」。
 import * as db from './db.js';
 import * as rec from './records.js';
+import * as sync from './sync.js';
 import { PASS, FAIL, NA, STATE } from './records.js';
 
 const $ = i => document.getElementById(i);
@@ -47,7 +48,7 @@ function thumbs(ids) {
   ids.forEach(async id => {
     const slot = h('button', { type: 'button', ariaLabel: '看照片' }, '…'); box.append(slot);
     const p = await rec.photo(id).catch(() => null);
-    if (!p) { slot.textContent = '照片不在手機裡'; return; }
+    if (!p) { slot.textContent = sync.photoSent(id) ? '照片在 Google 雲端' : '照片不在手機裡'; return; }
     const u = X.url(new Blob([p.data], { type: 'image/jpeg' }));
     slot.replaceChildren(h('img', { src: u, alt: '查驗照片' }));
     slot.onclick = () => X.dialog('照片', [h('img', { src: u, alt: '查驗照片', className: 'big' }), h('p', { className: 'm' }, p.created_at.slice(0, 16).replace('T', ' '))], [['關閉']]);
@@ -86,7 +87,7 @@ export const checkView = m => {
     const st = statusOf(m), ds = m.details.map(i => P().details.get(i)).filter(d => d.files.length);
     const see = () => ds.length === 1 ? X.openFull(ds[0], ds[0].files[0]) : X.dialog('看哪一張詳圖？', [h('div', { className: 'list' }, ds.map(d => btn(`${d.label}　${d.source}`, () => { $('dlg').close(); X.openFull(d, d.files[0]); })))], [['取消']]);
     return { title: `${m.floor} ${m.type} ${m.no}`, act: ds.length ? ['看詳圖', see] : null, body: [
-      h('div', { className: 'row' }, h('div', {}, `位置 ${m.grid}`, h('br'), `已查 ${progress(m)}`), chip(st)),
+      h('div', { className: 'row' }, h('div', {}, `位置 ${m.grid}`, h('br'), `已查 ${progress(m)}　`, h('span', { className: 'upn m' }, X.upText())), chip(st)),
       m.status === 'none' ? card('bad', '✕ 找不到詳圖，請查圖說。') : m.status === 'diff' ? card('bad', `⚠ 斷面不一致：${m.flags.join('；')}`) : null,
       st === 'changed' ? changedBox(m) : null,
       checks(m).map(i => itemCard(m, i, mode)),

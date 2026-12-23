@@ -4,6 +4,8 @@ import * as db from './db.js';
 export const PASS = '通過', FAIL = '不通過', NA = '不適用';
 export const STATE = { none: ['', '未查'], doing: ['…', '查驗中'], pass: ['✓', '全部通過'], fail: ['✕', '有不通過'], changed: ['↻', '設計已變更'] };
 
+let saved = () => {};
+export const onSave = f => { saved = f; };
 let list = [], by = new Map(), replaced = new Set(), have = new Set();
 
 function index(r) {
@@ -39,7 +41,7 @@ export async function save(data, mode, draft) {
   const r = { record_id: crypto.randomUUID(), t, created_at: iso(t), ...data,
     round: !old ? 1 : mode === 'fix' ? old.round : old.round + 1, supersedes: old && mode === 'fix' ? old.record_id : null };
   await db.write(draft ? ['records', 'kv'] : ['records'], s => { s('records').add(r); if (draft) s('kv').delete('draft'); });
-  index(r);
+  index(r); saved();
   return r;
 }
 

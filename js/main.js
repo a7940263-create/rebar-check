@@ -4,6 +4,7 @@ import { Viewer, parse } from './viewer.js';
 import * as rec from './records.js';
 import * as ins from './inspect.js';
 import * as backup from './backup.js';
+import * as sync from './sync.js';
 
 const $ = i => document.getElementById(i);
 const h = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids.flat(9).filter(k => k != null && k !== false)); return e; };
@@ -25,7 +26,7 @@ function dialog(title, body, acts, onCancel) {
   d.replaceChildren(h('h2', {}, title), ...body, ...acts.map(([t, f, c]) => btn(t, () => { d.close(); f?.(); }, 'w ' + (c || ''))));
   d.showModal();
 }
-const fail = e => { console.error(e); dialog('發生問題', [h('p', {}, e instanceof packs.PackError ? e.message : e?.name === 'QuotaExceededError' ? '手機空間不足，沒有存入。請清出空間後再試一次。' : '操作沒有完成，請再試一次。'), h('p', { className: 'm' }, '原本的資料沒有變動。')], [['知道了']]); };
+const fail = e => { console.error(e); dialog('發生問題', [h('p', {}, e instanceof packs.PackError || e instanceof sync.SyncError ? e.message : e?.name === 'QuotaExceededError' ? '手機空間不足，沒有存入。請清出空間後再試一次。' : '操作沒有完成，請再試一次。'), h('p', { className: 'm' }, '原本的資料沒有變動。')], [['知道了']]); };
 const safe = f => async (...a) => { try { return await f(...a); } catch (e) { fail(e); } };
 let tt;
 function toast(t) { $('toast').textContent = t; $('toast').hidden = false; clearTimeout(tt); tt = setTimeout(() => { $('toast').hidden = true; }, 3200); }
@@ -68,6 +69,32 @@ const floorGroups = () => [['屋突', f => /^(R\d|PF)/.test(f)], ['地上', f =>
 const floorGrid = (pick, sum = P && ins.summary()) => floorGroups().map(([n, fs]) => [h('h2', {}, n), h('div', { className: 'floors' }, fs.map(f => { const n = sum?.floors.get(f), b = btn(f, () => pick(f), f === floor ? 'on' : ''); if (n) b.append(h('small', {}, [n.fail && `✕${n.fail}`, n.changed && `↻${n.changed}`].filter(Boolean).join(' '))); return b; }))]);
 const statusCard = m => h('div', { className: 'card' + (m.status === '已核定' ? '' : ' warn') }, h('b', {}, `圖面版次：${m.version}`), h('div', {}, m.status === '已核定' ? '已核定' : `⚠ ${m.status}，請勿當作核定圖使用`));
 
+// ───── 上傳狀態 ─────
+const upText = () => { const n = sync.unsent(); return n ? `未上傳 ${n} 筆` : rec.count() ? '✓ 已全部上傳' : ''; };
+function upCard() {
+  const c = sync.config(), n = sync.unsent(), { busy, text, error, at } = sync.state;
+  return h('div', { className: 'card' + (error && n ? ' warn' : ''), id: 'up' }, h('b', { role: 'status' }, n ? `未上傳 ${n} 筆` : '✓ 已全部上傳'), c ? null : h('div', {}, '還沒有設定上傳，資料只存在這支手機。'),
+    busy ? h('div', {}, text) : error ? h('div', {}, `⚠ ${error}`) : null, c && at ? h('div', { className: 'm' }, `上次上傳完成：${day(at)}`) : null,
+    c ? n || error ? btn(busy ? '上傳中，請先不要關 App' : '立即上傳', () => sync.now(), 'w go') : null : btn('設定上傳', editUpload, 'w'));
+}
+function upChanged() {
+  document.getElementById('up')?.replaceWith(upCard());
+  document.querySelectorAll('.upn').forEach(e => { e.textContent = upText(); });
+}
+function editUpload() {
+  const c = sync.config(), u = h('input', { type: 'text', inputMode: 'url', value: c?.url || '', placeholder: 'https://script.google.com/…/exec', autocomplete: 'off', autocapitalize: 'none', spellcheck: false });
+  const k = h('input', { type: 'text', placeholder: '32 個字，空格可以不打', autocomplete: 'off', autocapitalize: 'none', spellcheck: false }), msg = h('div', { role: 'status' });
+  k.setAttribute('autocorrect', 'off');
+  const go = btn('測試並儲存', async () => {
+    go.disabled = true; msg.textContent = '連線中，第一次可能要十幾秒……';
+    try {
+      const r = await sync.connect(u.value, k.value || c?.key || '');
+      dialog('連線成功', [h('p', {}, `試算表：${r.name}`), r.project ? h('p', {}, `工程：${r.project}`) : null, h('p', {}, '之後 App 開著而且有網路時，會自動上傳。')].filter(Boolean), [['知道了', () => { sync.now(); if (!$('settings').hidden) settings(); else home(); }, 'go']]);
+    } catch (e) { if (!(e instanceof sync.SyncError)) console.error(e); msg.textContent = `✕ ${e instanceof sync.SyncError ? e.message.replace('，會自動再試', '') : '沒有存成功，請再試一次。'}`; go.disabled = false; }
+  }, 'w go');
+  dialog('上傳到 Google', [h('p', { className: 'm' }, '做法請看「Google設定說明」。密鑰只存在這支手機，不會放進備份檔。'), h('b', {}, '網址'), u, h('b', {}, '密鑰'), k, c ? h('div', { className: 'm' }, '密鑰沒有要改就留空白。') : null, msg, go].filter(Boolean), [['取消']]);
+}
+
 const lists = v => () => ins.enter(v, home);
 const home = safe(async () => {
   closePanel();
@@ -83,7 +110,7 @@ const home = safe(async () => {
     sum.changed ? btn(`↻ 需重新確認 ${sum.changed} 個`, lists(ins.changedView), 'w chg') : null,
     sum.defects ? btn(sum.open ? `✕ 未改善缺失 ${sum.open} 筆` : `缺失清單（全部已改善）`, lists(ins.defectsView()), 'w' + (sum.open ? ' bad' : '')) : null,
     sum.gone ? btn(`舊版構件 ${sum.gone} 個`, lists(ins.goneView), 'w') : null,
-    sum.records ? h('div', { className: 'card' }, h('div', {}, `未上傳 ${sum.records} 筆，只存在這支手機。`), h('div', { className: 'm' }, last ? `上次備份：${day(last.at)}（${last.count} 筆）` : '還沒有備份過。'), btn('匯出備份', exportBackup, 'w')) : null].filter(Boolean),
+    sum.records ? [upCard(), h('div', { className: 'card' }, h('div', { className: 'm' }, last ? `上次備份：${day(last.at)}（${last.count} 筆）` : '還沒有備份過。'), btn('匯出備份', exportBackup, 'w'))] : null].flat().filter(Boolean),
     h('p', { className: 'm' }, '選擇樓層'), ...floorGrid(openFloor, sum).flat(), h('div', { className: 'card' }, h('b', {}, '樓層怎麼看'), h('p', {}, FLOOR_NOTE)));
   $('home').replaceChildren(...out);
   show('home');
@@ -96,7 +123,8 @@ const openFloor = safe(async f => {
   $('p-floor').textContent = f;
   const i = P.floors.indexOf(f);
   $('p-up').disabled = i === P.floors.length - 1; $('p-down').disabled = i === 0;
-  $('p-note').textContent = `${s.title}結構平面圖　${P.meta.version}${P.meta.status === '已核定' ? '' : `（${P.meta.status}）`}${s.floors.length > 1 ? '　只顯示本樓層適用的標籤' : ''}`;
+  $('p-note').textContent = `${s.title}結構平面圖　${P.meta.version}${P.meta.status === '已核定' ? '' : `（${P.meta.status}）`}${s.floors.length > 1 ? '　只顯示本樓層適用的標籤' : ''}　`;
+  $('p-note').append(h('span', { className: 'upn' }, upText()));
   show('plan');
   plan ??= new Viewer($('p-view'), { onTap: tap });
   const root = parse(await P.zip.text(s.file));
@@ -224,6 +252,8 @@ const settings = safe(async () => {
       P?.id === i.id ? h('div', {}, '✓ 目前使用') : btn('改用這一版', () => ask(i, () => db.setKv('active', i.id)), 'w'))),
     btn('匯入圖面包', pickFile, 'w go'),
     h('h2', {}, '查驗'), h('div', { className: 'card' }, h('div', {}, `檢查人：${ins.getInspector() || '（未填）'}`), btn('修改檢查人', editName, 'w'), btn('設定標準值', () => ins.enter(ins.standardsView, settings), 'w')),
+    h('h2', {}, '上傳到 Google'), h('div', { className: 'card' }, sync.config() ? [h('div', {}, `✓ 已連線：${sync.config().name}`), h('div', { className: 'upn' }, upText()), btn('修改網址或密鑰', editUpload, 'w'),
+      btn('停止上傳', () => dialog('停止上傳？', [h('p', {}, '會清除手機裡的網址和密鑰。紀錄、照片和 Google 上的資料都不受影響。')], [['停止上傳', safe(async () => { await sync.disconnect(); settings(); })], ['取消', null, 'go']]), 'w')] : [h('div', {}, '還沒有設定。'), btn('設定上傳', editUpload, 'w go')]),
     h('h2', {}, '備份'), h('div', { className: 'card' }, h('div', {}, `紀錄 ${rec.count()} 筆`), h('div', { className: 'm' }, '備份含全部紀錄和照片。換手機或手機故障時，可以用備份還原。'), btn('匯出備份', exportBackup, 'w'), btn('從備份還原', () => { $('restore').value = ''; $('restore').click(); }, 'w')),
     h('h2', {}, '畫面'), h('div', { className: 'row' }, th.map(([k, t]) => btn((theme === k ? '✓ ' : '') + t, safe(async () => { await db.setKv('theme', k); theme = k; paint(); settings(); })))),
     h('h2', {}, '手機儲存'), h('div', { className: 'card' }, h('div', {}, persisted ? '✓ 手機已同意長期保存資料' : '⚠ 手機尚未同意長期保存。空間不足或很久沒開時，圖面可能被清掉，需要重新匯入。'), est?.usage ? h('div', { className: 'm' }, `目前使用約 ${(est.usage / 1e6).toFixed(0)} MB`) : null, standalone ? null : h('div', { className: 'm' }, '目前在瀏覽器裡開啟，不是主畫面 App。')),
@@ -243,7 +273,7 @@ const exportBackup = safe(async () => {
   let b;
   try { b = await backup.make(working('正在整理備份')); } finally { $('dlg').close(); }
   const done = async () => { await db.setKv('backup', { at: rec.iso(Date.now()), count: b.count }); if (!$('home').hidden) home(); else if (!$('settings').hidden) settings(); };
-  dialog('備份準備好了', [h('p', {}, `紀錄 ${b.count} 筆、照片 ${b.photos} 張，共 ${(b.file.size / 1e6).toFixed(1)} MB。`), b.missing ? h('div', { className: 'card bad' }, `有 ${b.missing} 張照片在手機裡找不到。`) : null, h('p', {}, '建議選「儲存到檔案」，放到 iCloud 雲碟。備份含工地照片，請勿公開分享。')].filter(Boolean),
+  dialog('備份準備好了', [h('p', {}, `紀錄 ${b.count} 筆、照片 ${b.photos} 張，共 ${(b.file.size / 1e6).toFixed(1)} MB。`), b.missing ? h('div', { className: 'card bad' }, `有 ${b.missing} 張照片在手機裡找不到。`) : null, b.cloud ? h('p', {}, `另有 ${b.cloud} 張較早的照片只在 Google 雲端，不在這個備份裡。`) : null, h('p', {}, '建議選「儲存到檔案」，放到 iCloud 雲碟。備份含工地照片，請勿公開分享。')].filter(Boolean),
     [['儲存備份檔', safe(async () => {
       if (navigator.canShare?.({ files: [b.file] })) { try { await navigator.share({ files: [b.file] }); } catch (e) { if (e.name === 'AbortError') return; throw e; } }
       else { const u = URL.createObjectURL(b.file); h('a', { href: u, download: b.file.name }).click(); setTimeout(() => URL.revokeObjectURL(u), 60000); }
@@ -256,13 +286,13 @@ $('restore').onchange = safe(async () => {
   let r;
   try { working('正在檢查備份'); r = await backup.read(await f.arrayBuffer()); } finally { $('dlg').close(); }
   dialog('還原這份備份？', [h('p', {}, `備份時間 ${day(r.b.created)}，共 ${r.b.records.length} 筆紀錄、${r.b.photos.length} 張照片。`), h('p', {}, `會加入手機裡沒有的 ${r.fresh.length} 筆，現有紀錄不會被蓋掉。`)],
-    [['還原', safe(async () => { try { await backup.restore(r, working('正在還原')); } finally { $('dlg').close(); } dialog('還原完成', [h('p', {}, `手機裡現在有 ${rec.count()} 筆紀錄。`)], [['知道了', settings]]); }), 'go'], ['取消']]);
+    [['還原', safe(async () => { try { await backup.restore(r, working('正在還原')); } finally { $('dlg').close(); } sync.changed(); dialog('還原完成', [h('p', {}, `手機裡現在有 ${rec.count()} 筆紀錄。`)], [['知道了', settings]]); }), 'go'], ['取消']]);
 });
 const ask = safe(async (i, act) => {
   if (await rec.draft()) return dialog('查驗還沒存完', [h('p', {}, '有一筆查驗填到一半。請先回首頁存檔或捨棄，再換圖面。')], [['知道了']]);
-  const last = await db.get('kv', 'backup'), risk = rec.count() > (last?.count || 0);
+  const last = await db.get('kv', 'backup'), risk = Math.min(sync.unsent(), rec.count() - (last?.count || 0));
   dialog('換用這份圖面？', [h('dl', {}, [['版次', i.version], ['狀態', i.status], ['產生', day(i.created)], ['構件', `柱 ${i.counts.柱}、梁 ${i.counts.梁}、版 ${i.counts.版}`]].map(([a, b]) => [h('dt', {}, a), h('dd', {}, b)])), i.status === '已核定' ? null : h('div', { className: 'card warn' }, `這份圖是「${i.status}」。`), P ? h('p', { className: 'm' }, `目前使用：${P.meta.version}。舊圖面會保留，可以再切換回來。查驗紀錄和照片都會保留。`) : null,
-    risk ? h('div', { className: 'card warn' }, `有 ${rec.count() - (last?.count || 0)} 筆紀錄還沒上傳也還沒備份。建議先匯出備份。`) : null].filter(Boolean),
+    risk > 0 ? h('div', { className: 'card warn' }, `有 ${risk} 筆紀錄還沒上傳也還沒備份。建議先上傳或匯出備份。`) : null].filter(Boolean),
   [['確定使用', safe(async () => { await act(); await start(); }), 'go'], ['取消']]);
 });
 $('file').onchange = safe(async () => {
@@ -319,8 +349,9 @@ $('f-frame').onclick = () => openFull(cur.d, cur.file, !cur.frame, cur.pk);
   try {
     theme = await db.get('kv', 'theme') || 'auto'; paint();
     persisted = await navigator.storage?.persisted?.() || await navigator.storage?.persist?.() || false;
-    await ins.init({ h, btn, dialog, safe, fail, show, openFull, home, PackError: packs.PackError, pack: () => P, clear: clearUrls,
+    await ins.init({ h, btn, dialog, safe, fail, show, openFull, home, PackError: packs.PackError, pack: () => P, clear: clearUrls, upText,
       url: b => { const u = URL.createObjectURL(b); urls.push(u); return u; }, locate: m => go(m), oldPack: async id => (id && id !== P.id ? packs.load(id) : null) });
+    await sync.init(upChanged);
     await start();
   } catch (e) {
     console.error(e); paint();

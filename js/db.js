@@ -4,7 +4,7 @@ const wrap = r => new Promise((ok, no) => { r.onsuccess = () => ok(r.result); r.
 
 export async function open() {
   if (db) return db;
-  const r = indexedDB.open('rebar', 2);
+  const r = indexedDB.open('rebar', 3);
   r.onupgradeneeded = e => {
     const d = r.result;
     if (e.oldVersion < 1) {
@@ -16,6 +16,7 @@ export async function open() {
     d.createObjectStore('records', { keyPath: 'record_id' });   // 查驗紀錄，只新增
     d.createObjectStore('photos', { keyPath: 'id' });           // 照片
     }
+    if (e.oldVersion < 3) d.createObjectStore('sent', { keyPath: 'k' });   // 哪些已上傳到哪一份試算表
   };
   db = await wrap(r);
   db.onversionchange = () => { db.close(); db = null; };

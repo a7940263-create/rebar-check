@@ -1,6 +1,7 @@
 // 匯出備份與還原：一個 zip，內含全部紀錄（JSON 與 CSV）和照片。
 import * as db from './db.js';
 import * as rec from './records.js';
+import { photoSent } from './sync.js';
 import { Zip, PackError, crc32 } from './pack.js';
 
 const FIELDS = [['created_at', '時間'], ['round', '第幾次'], ['floor', '樓層'], ['member_type', '類型'], ['member_no', '編號'], ['grid', '位置'], ['item_name', '查驗項目'], ['design_value', '設計值'], ['result', '結果'], ['note', '說明'], ['photo_ids', '照片'], ['drawing_version', '圖面版次'], ['drawing_status', '圖面狀態'], ['inspector', '檢查人'], ['member_id', '構件 ID'], ['record_id', '紀錄 ID'], ['supersedes', '更正哪一筆']];
@@ -28,7 +29,7 @@ export async function make(progress = () => {}) {
   if (n > 65535 || off > 4e9) throw new PackError('資料太多，無法放進一個備份檔。');
   e.setUint32(0, 0x06054b50, true); e.setUint16(8, n, true); e.setUint16(10, n, true); e.setUint32(12, d.size, true); e.setUint32(16, off, true);
   const name = `查驗備份_${rec.iso(Date.now()).slice(0, 16).replace(/[-:]/g, '').replace('T', '_')}.zip`;
-  return { file: new File([...parts, d, e.buffer], name, { type: 'application/zip' }), count: rs.length, photos: photos.length, missing: missing.length };
+  return { file: new File([...parts, d, e.buffer], name, { type: 'application/zip' }), count: rs.length, photos: photos.length, missing: missing.filter(i => !photoSent(i)).length, cloud: missing.filter(photoSent).length };
 }
 
 export async function read(buf) {

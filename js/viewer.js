@@ -4,9 +4,10 @@ const OK = new Set(['svg', 'g', 'path', 'text', 'tspan', 'rect', 'style']);
 const CSS = `:host{display:block;position:relative;overflow:hidden;background:#fff;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
 .stage{position:absolute;left:-50%;top:-50%;width:200%;height:200%;transform-origin:25% 25%}.stage>svg{display:block;width:100%;height:100%}.stage>svg>svg{overflow:visible}.stage>svg>svg.clip{overflow:hidden}
 rect.mb{fill:#5b6570;fill-opacity:.13;stroke:#5b6570;stroke-opacity:.55;stroke-width:1;vector-effect:non-scaling-stroke}
-rect.s-doing{fill:#e0a800;fill-opacity:.4;stroke:#8a6500;stroke-opacity:1}rect.s-pass{fill:#1b8a3f;fill-opacity:.38;stroke:#0d5c27;stroke-opacity:1;stroke-width:2}rect.s-fail{fill:#d40000;fill-opacity:.38;stroke:#a00000;stroke-opacity:1;stroke-width:2}rect.s-changed{fill:#ff7a00;fill-opacity:.42;stroke:#b34700;stroke-opacity:1;stroke-width:2}
+polygon{vector-effect:non-scaling-stroke}.s-doing{fill:#e0a800;fill-opacity:.4;stroke:#8a6500;stroke-opacity:1}.s-pass{fill:#1b8a3f;fill-opacity:.38;stroke:#0d5c27;stroke-opacity:1;stroke-width:2}.s-fail{fill:#d40000;fill-opacity:.38;stroke:#a00000;stroke-opacity:1;stroke-width:2}.s-changed{fill:#ff7a00;fill-opacity:.42;stroke:#b34700;stroke-opacity:1;stroke-width:2}
 text.sy{font:700 64px -apple-system,sans-serif;text-anchor:middle;dominant-baseline:central;stroke:#fff;stroke-width:12;paint-order:stroke;pointer-events:none}text.s-doing{fill:#6b4e00}text.s-pass{fill:#0d5c27}text.s-fail{fill:#a00000}text.s-changed{fill:#b34700}
-rect.sel{fill:#ff6a00;fill-opacity:.22;stroke:#d40000;stroke-width:4;vector-effect:non-scaling-stroke}
+rect.lb{fill-opacity:.1}text.sy{fill-opacity:1}.sel{fill:#ff6a00;fill-opacity:.22;stroke:#d40000;stroke-width:4;vector-effect:non-scaling-stroke}
+rect.sel.lb{fill:none;stroke-width:1}
 rect.crop{fill:none;stroke:#d40000;stroke-width:2;stroke-dasharray:8 5;vector-effect:non-scaling-stroke}`;
 
 export function parse(text) {
@@ -45,7 +46,13 @@ export class Viewer {
   }
 
   rects(list) {
-    this.layer.replaceChildren(...list.flatMap(({ box: b, cls, sym, st }) => {
+    // 有整根梁範圍的先畫，編號框和符號疊在上面
+    const bars = list.filter(i => i.bar).map(({ bar, cls, st }) => {
+      const p = document.createElementNS(NS, 'polygon');
+      p.setAttribute('class', st ? `s-${st}` : 'sel'); p.setAttribute('points', bar.map(q => q.join(',')).join(' '));
+      return p;
+    });
+    this.layer.replaceChildren(...bars, ...list.flatMap(({ box: b, cls, sym, st }) => {
       const r = document.createElementNS(NS, 'rect');
       r.setAttribute('class', cls);
       r.setAttribute('x', b[0]); r.setAttribute('y', b[1]); r.setAttribute('width', b[2] - b[0]); r.setAttribute('height', b[3] - b[1]);

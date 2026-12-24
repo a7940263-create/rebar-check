@@ -143,14 +143,29 @@ function fitPlan() {
   const X = Object.values(sheet.ax), Y = Object.values(sheet.ay), g = 380;
   plan.fit(X.length && Y.length ? [Math.max(0, Math.min(...X) - g), Math.max(0, Math.min(...Y) - g), Math.min(sheet.w, Math.max(...X) + g), Math.min(sheet.h, Math.max(...Y) + g)] : undefined);
 }
-const mark = () => plan.rects([...P.byFloor.get(floor).filter(m => m !== sel).map(m => { const st = ins.statusOf(m); return { box: m.box, cls: `mb s-${st}`, sym: rec.STATE[st][0], st }; }), ...(sel ? [{ box: sel.box, cls: 'sel' }] : [])]);
+const mark = () => plan.rects([...P.byFloor.get(floor).filter(m => m !== sel).map(m => { const st = ins.statusOf(m); const bar = st !== 'none' && m.bar; return { box: m.box, bar, cls: `mb s-${st}${bar ? ' lb' : ''}`, sym: rec.STATE[st][0], st }; }), ...(sel ? [{ box: sel.box, bar: sel.bar, cls: sel.bar ? 'sel lb' : 'sel' }] : [])]);
 
+// 點是否在梁的四邊形裡，容許外擴 pad
+function inBar(q, x, y, pad) {
+  let pos = true, neg = true;
+  q.forEach(([ax, ay], i) => {
+    const [bx, by] = q[(i + 1) % 4], d = ((bx - ax) * (y - ay) - (by - ay) * (x - ax)) / Math.hypot(bx - ax, by - ay);
+    if (d < -pad) pos = false;
+    if (d > pad) neg = false;
+  });
+  return pos || neg;
+}
 // 點選範圍在畫面上至少 44×44；重疊時列出來讓使用者選
 function tap(px, py) {
   const { view: v } = plan, [x, y] = plan.toDoc(px, py), hit = [];
   for (const m of P.byFloor.get(floor)) {
     const b = m.box, cx = (b[0] + b[2]) / 2, cy = (b[1] + b[3]) / 2, hw = Math.max((b[2] - b[0]) / 2, 22 / v.k), hh = Math.max((b[3] - b[1]) / 2, 22 / v.k);
     if (Math.abs(x - cx) <= hw && Math.abs(y - cy) <= hh) hit.push([Math.hypot(Math.max(0, Math.abs(x - cx) - (b[2] - b[0]) / 2), Math.max(0, Math.abs(y - cy) - (b[3] - b[1]) / 2)), m]);
+  }
+  // 沒有正好點在柱或編號上時，再看是不是點在梁身；點在梁身的排最前面
+  if (!hit.some(q => q[0] === 0)) {
+    const near = hit.length ? 0 : 8 / v.k, bars = P.byFloor.get(floor).filter(m => m.bar && inBar(m.bar, x, y, near));
+    for (const m of bars) { const i = hit.findIndex(q => q[1] === m); if (i >= 0) hit.splice(i, 1); hit.push([-1, m]); }
   }
   hit.sort((a, b) => a[0] - b[0]);
   if (!hit.length) return closePanel();

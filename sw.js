@@ -1,5 +1,5 @@
 // 離線快取：只放程式，不放圖面。VERSION 由「python -m preprocess.release_app」依檔案內容產生。
-const VERSION = 'fc5aea0305';
+const VERSION = '01562412c8';
 const FILES = ["./", "app.css", "app.webmanifest", "checklist.json", "icons/180.png", "icons/192.png", "icons/512.png", "js/backup.js", "js/db.js", "js/inspect.js", "js/main.js", "js/pack.js", "js/records.js", "js/sync.js", "js/viewer.js"];
 const NAME = 'app-' + VERSION;
 
